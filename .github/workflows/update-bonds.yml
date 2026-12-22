@@ -1,0 +1,39 @@
+name: Update Bonds Yield (yfinance)
+
+on:
+  schedule:
+    - cron: "*/30 * * * 1-5"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update-bonds:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install yfinance
+        run: pip install yfinance
+
+      - name: Fetch yields into bonds.json
+        run: python update_bonds.py
+
+      - name: Commit and push bonds.json
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add bonds.json
+          if git diff --staged --quiet; then
+            echo "No changes to bonds.json"
+          else
+            git commit -m "chore: update bonds.json via yfinance"
+            git push
+          fi
