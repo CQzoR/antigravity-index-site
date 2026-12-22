@@ -16,11 +16,16 @@ const DEFAULT_INSTRUMENTS = [
 const STORAGE_MODE = "mp_mode";
 const STORAGE_SIZE = "mp_size";
 const STORAGE_ORDER = "mp_order";
+const STORAGE_EDIT = "mp_edit";
 
 let currentMode = localStorage.getItem(STORAGE_MODE) || "auto";
 let currentSize = localStorage.getItem(STORAGE_SIZE) || "fit";
+let isEditMode = localStorage.getItem(STORAGE_EDIT) === "1";
 let lastResolvedIsFutures = null;
 let bondsCache = null;
+
+let draggedId = null;
+let touchDragState = null;
 
 function isTouchDevice() {
   return window.matchMedia("(hover: none) and (pointer: coarse)").matches;
@@ -184,6 +189,32 @@ function createBondCardWidget(bondKey) {
   return wrap;
 }
 
+function persistOrder(fromId, toId) {
+  if (!fromId || !toId || fromId === toId) return;
+  const list = getOrderedInstruments().map(i => i.id);
+  const fromIdx = list.indexOf(fromId);
+  const toIdx = list.indexOf(toId);
+  if (fromIdx === -1 || toIdx === -1) return;
+
+  const [moved] = list.splice(fromIdx, 1);
+  list.splice(toIdx, 0, moved);
+  localStorage.setItem(STORAGE_ORDER, JSON.stringify(list));
+  renderCards();
+}
+
+function syncCardDragState() {
+  const touch = isTouchDevice();
+  document.querySelectorAll(".card").forEach(card => {
+    const header = card.querySelector(".card-header");
+    card.draggable = isEditMode && !touch;
+    if (header) {
+      header.title = isEditMode
+        ? (touch ? "Σύρε από το ⋮⋮ για αλλαγή σειράς" : "Σύρε για να αλλάξεις σειρά")
+        : "";
+    }
+  });
+}
+
 function renderCards() {
   const grid = document.getElementById("grid");
   grid.innerHTML = "";
@@ -198,15 +229,15 @@ function renderCards() {
     const card = document.createElement("section");
     card.className = "card";
     card.dataset.id = item.id;
-    card.draggable = !touch;
+    card.draggable = isEditMode && !touch;
 
     card.innerHTML = `
-      <div class="card-header" title="${touch ? "" : "Σύρε για να αλλάξεις σειρά"}">
+      <div class="card-header">
         <div class="card-title-wrap">
           <span class="card-title">${item.name}</span>
           <span class="card-tag">${tag}</span>
         </div>
-        <span class="drag-handle">⋮⋮</span>
+        <span class="drag-handle" aria-hidden="true">⋮⋮</span>
       </div>
       <div class="widget-slot"></div>
     `;
@@ -218,20 +249,25 @@ function renderCards() {
       slot.appendChild(createMiniChartWidget(symbol));
     }
 
-    if (!touch) {
-      attachDragEvents(card);
-    }
+    attachDesktopDragEvents(card);
+    attachHandleTouchDrag(card);
     grid.appendChild(card);
   });
+
+  syncCardDragState();
 }
 
-let draggedId = null;
-
-function attachDragEvents(card) {
+function attachDesktopDragEvents(card) {
   card.addEventListener("dragstart", (e) => {
+    if (!isEditMode || isTouchDevice()) {
+      e.preventDefault();
+      return;
+    }
     draggedId = card.dataset.id;
     card.classList.add("dragging");
-    e.dataTransfer.effectAllowed = "move";
+    if (e.dataTransfer) {
+      e.dataTransfer.effectAllowed = "move";
+    }
   });
 
   card.addEventListener("dragend", () => {
@@ -241,8 +277,9 @@ function attachDragEvents(card) {
   });
 
   card.addEventListener("dragover", (e) => {
+    if (!isEditMode || !draggedId) return;
     e.preventDefault();
-    if (draggedId && draggedId !== card.dataset.id) {
+    if (draggedId !== card.dataset.id) {
       card.classList.add("drag-over");
     }
   });
@@ -252,21 +289,78 @@ function attachDragEvents(card) {
   });
 
   card.addEventListener("drop", (e) => {
+    if (!isEditMode) return;
     e.preventDefault();
     card.classList.remove("drag-over");
     const targetId = card.dataset.id;
-    if (!draggedId || draggedId === targetId) return;
-
-    const list = getOrderedInstruments().map(i => i.id);
-    const fromIdx = list.indexOf(draggedId);
-    const toIdx = list.indexOf(targetId);
-    if (fromIdx === -1 || toIdx === -1) return;
-
-    const [moved] = list.splice(fromIdx, 1);
-    list.splice(toIdx, 0, moved);
-    localStorage.setItem(STORAGE_ORDER, JSON.stringify(list));
-    renderCards();
+    const sourceId = draggedId;
+    draggedId = null;
+    persistOrder(sourceId, targetId);
   });
+}
+
+function attachHandleTouchDrag(card) {
+  const handle = card.querySelector(".drag-handle");
+  if (!handle) return;
+
+  handle.addEventListener("touchstart", (e) => {
+    if (!isEditMode || e.touches.length !== 1) return;
+    const t = e.touches[0];
+    touchDragState = {
+      sourceId: card.dataset.id,
+      startX: t.clientX,
+      startY: t.clientY,
+      locked: false,
+      targetId: null
+    };
+    card.classList.add("dragging");
+  }, { passive: true });
+
+  handle.addEventListener("touchmove", (e) => {
+    if (!isEditMode || !touchDragState || e.touches.length !== 1) return;
+    const t = e.touches[0];
+    const dx = Math.abs(t.clientX - touchDragState.startX);
+    const dy = Math.abs(t.clientY - touchDragState.startY);
+
+    if (!touchDragState.locked && (dx > 8 || dy > 8)) {
+      touchDragState.locked = true;
+    }
+    if (!touchDragState.locked) return;
+
+    e.preventDefault();
+    const el = document.elementFromPoint(t.clientX, t.clientY);
+    const targetCard = el ? el.closest(".card") : null;
+    document.querySelectorAll(".card").forEach(c => c.classList.remove("drag-over"));
+    if (targetCard && targetCard.dataset.id !== touchDragState.sourceId) {
+      targetCard.classList.add("drag-over");
+      touchDragState.targetId = targetCard.dataset.id;
+    } else {
+      touchDragState.targetId = null;
+    }
+  }, { passive: false });
+
+  const finishTouchDrag = () => {
+    if (!touchDragState) return;
+    const { sourceId, targetId } = touchDragState;
+    touchDragState = null;
+    document.querySelectorAll(".card").forEach(c => c.classList.remove("dragging", "drag-over"));
+    if (isEditMode && targetId) {
+      persistOrder(sourceId, targetId);
+    }
+  };
+
+  handle.addEventListener("touchend", finishTouchDrag, { passive: true });
+  handle.addEventListener("touchcancel", finishTouchDrag, { passive: true });
+}
+
+function applyEditModeClass() {
+  document.body.classList.toggle("edit-mode", isEditMode);
+  const btn = document.getElementById("edit-mode-btn");
+  if (btn) {
+    btn.setAttribute("aria-pressed", String(isEditMode));
+    btn.textContent = isEditMode ? "Done" : "Edit";
+  }
+  syncCardDragState();
 }
 
 function initControls() {
@@ -292,10 +386,21 @@ function initControls() {
     });
   });
 
+  const editBtn = document.getElementById("edit-mode-btn");
+  if (editBtn) {
+    editBtn.addEventListener("click", () => {
+      isEditMode = !isEditMode;
+      localStorage.setItem(STORAGE_EDIT, isEditMode ? "1" : "0");
+      applyEditModeClass();
+    });
+  }
+
   document.getElementById("reset-order-btn").addEventListener("click", () => {
     localStorage.removeItem(STORAGE_ORDER);
     renderCards();
   });
+
+  applyEditModeClass();
 }
 
 function applySizeClass() {
