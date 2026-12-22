@@ -173,7 +173,10 @@ function createBondCardWidget(bondKey) {
   const isPos = pct >= 0;
   const pctText = data && typeof data.value === "number" ? `${isPos ? "+" : ""}${pct.toFixed(2)}%` : "Pending";
   const color = isPos ? "#10b981" : "#ef4444";
-  const subLabel = data && data.ticker ? data.ticker : "yfinance";
+  let subLabel = data && data.ticker ? data.ticker : "yfinance";
+  if (bondKey === "eu10y" && data && data.as_of) {
+    subLabel = `${subLabel} · ${data.as_of}`;
+  }
 
   wrap.innerHTML = `
     <div style="display:flex;align-items:baseline;justify-content:space-between;gap:8px;">
@@ -188,6 +191,14 @@ function createBondCardWidget(bondKey) {
     </div>
   `;
   return wrap;
+}
+
+function refreshBondSlotsOnly() {
+  document.querySelectorAll('.widget-slot[data-bond-key]').forEach(slot => {
+    const key = slot.dataset.bondKey;
+    slot.innerHTML = "";
+    slot.appendChild(createBondCardWidget(key));
+  });
 }
 
 function saveCurrentDomOrder() {
@@ -294,6 +305,7 @@ function renderCards() {
 
     const slot = card.querySelector(".widget-slot");
     if (item.type === "bond-json") {
+      slot.dataset.bondKey = item.bondKey;
       slot.appendChild(createBondCardWidget(item.bondKey));
     } else {
       slot.appendChild(createMiniChartWidget(symbol));
@@ -497,11 +509,6 @@ function initControls() {
     });
   }
 
-  document.getElementById("reset-order-btn").addEventListener("click", () => {
-    localStorage.removeItem(STORAGE_ORDER);
-    renderCards();
-  });
-
   const fsBtn = document.getElementById("fullscreen-btn");
   if (fsBtn) {
     fsBtn.addEventListener("click", toggleFullscreen);
@@ -523,5 +530,5 @@ updateHeaderClockAndBadge();
 loadBondsData().finally(() => renderCards());
 setInterval(updateHeaderClockAndBadge, 15000);
 setInterval(() => {
-  loadBondsData().then(() => renderCards());
+  loadBondsData().then(() => refreshBondSlotsOnly());
 }, 300000);
