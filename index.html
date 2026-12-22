@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="el">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>MarketPulse — Live 1D Dashboard</title>
+  <link rel="manifest" href="manifest.json" />
+  <meta name="theme-color" content="#090d12" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body class="size-fit">
+  <header class="topbar">
+    <div class="brand-group">
+      <h1 class="logo">MarketPulse</h1>
+      <span id="market-badge" class="badge">Loading...</span>
+      <span id="ny-clock" class="clock">--:-- ET</span>
+    </div>
+
+    <div class="controls-group">
+      <div class="segmented" title="Market Mode">
+        <button data-mode="auto" class="seg-btn active">Auto</button>
+        <button data-mode="cash" class="seg-btn">Cash</button>
+        <button data-mode="futures" class="seg-btn">Futures</button>
+      </div>
+
+      <div class="segmented" title="Card Size">
+        <button data-size="fit" class="seg-btn active">Fit</button>
+        <button data-size="m" class="seg-btn">M</button>
+        <button data-size="l" class="seg-btn">L</button>
+      </div>
+
+      <button id="reset-order-btn" class="icon-btn" title="Επαναφορά σειράς καρτών">↺</button>
+    </div>
+  </header>
+
+  <main id="grid" class="cards-grid" aria-label="Live Market Cards"></main>
+
+  <script src="app.js"></script>
+</body>
+</html>
