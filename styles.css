@@ -26,6 +26,20 @@ body {
   -webkit-overflow-scrolling: touch;
 }
 
+html.is-fullscreen,
+body.is-fullscreen {
+  width: 100%;
+  height: 100%;
+  overflow: auto;
+}
+
+body.is-fullscreen:not(:fullscreen) {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  margin: 0;
+}
+
 .topbar {
   position: sticky;
   top: 0;
@@ -125,7 +139,8 @@ body {
 }
 
 .edit-btn[aria-pressed="true"],
-body.edit-mode .edit-btn {
+body.edit-mode .edit-btn,
+#fullscreen-btn[aria-pressed="true"] {
   background: rgba(59, 130, 246, 0.2);
   border-color: var(--accent);
   color: #93c5fd;
@@ -194,7 +209,8 @@ body.edit-mode .card {
 
 body.edit-mode .card-header {
   cursor: grab;
-  background: rgba(59, 130, 246, 0.08);
+  background: rgba(59, 130, 246, 0.14);
+  touch-action: none;
 }
 
 .card-title-wrap {
@@ -219,6 +235,28 @@ body.edit-mode .card-header {
   padding: 1px 6px;
   border-radius: 5px;
   flex-shrink: 0;
+}
+
+.edit-move-btns {
+  display: none;
+  align-items: center;
+  gap: 4px;
+}
+
+body.edit-mode .edit-move-btns {
+  display: inline-flex;
+}
+
+.move-btn {
+  background: rgba(11, 15, 23, 0.85);
+  border: 1px solid var(--border);
+  color: var(--text);
+  border-radius: 5px;
+  padding: 2px 6px;
+  font-size: 11px;
+  line-height: 1.2;
+  cursor: pointer;
+  touch-action: manipulation;
 }
 
 .drag-handle {
