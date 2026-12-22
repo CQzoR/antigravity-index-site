@@ -4,24 +4,24 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>MarketPulse</title>
-  <link rel="stylesheet" href="styles.css?v=17" />
+  <link rel="stylesheet" href="styles.css?v=18" />
 </head>
 <body>
   <header class="topbar">
-    <div class="brand-wrap">
-      <span class="brand">MarketPulse</span>
+    <div class="brand-group">
+      <h1 class="logo">MarketPulse</h1>
       <span id="ny-clock" class="clock">--:-- ET</span>
       <span id="market-badge" class="badge">Loading</span>
     </div>
 
-    <div class="controls">
-      <div class="seg-group" data-group="mode">
+    <div class="controls-group">
+      <div class="segmented" data-group="mode">
         <button type="button" class="seg-btn" data-mode="auto">Auto</button>
         <button type="button" class="seg-btn" data-mode="cash">Cash</button>
         <button type="button" class="seg-btn" data-mode="futures">Futures</button>
       </div>
 
-      <div class="seg-group" data-group="size">
+      <div class="segmented" data-group="size">
         <button type="button" class="seg-btn" data-size="fit">Fit</button>
         <button type="button" class="seg-btn" data-size="m">M</button>
         <button type="button" class="seg-btn" data-size="l">L</button>
@@ -36,13 +36,13 @@
         <option value="12M">1Y</option>
       </select>
 
-      <button type="button" id="edit-mode-btn" class="action-btn" aria-pressed="false">Edit</button>
-      <button type="button" id="fullscreen-btn" class="action-btn" aria-pressed="false" title="Fullscreen">⛶</button>
+      <button type="button" id="edit-mode-btn" class="edit-btn" aria-pressed="false">Edit</button>
+      <button type="button" id="fullscreen-btn" class="icon-btn" aria-pressed="false" title="Fullscreen">⛶</button>
     </div>
   </header>
 
-  <main id="grid" class="grid"></main>
+  <main id="grid" class="cards-grid"></main>
 
-  <script src="app.js?v=17"></script>
+  <script src="app.js?v=18"></script>
 </body>
 </html>
