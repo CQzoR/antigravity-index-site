@@ -1,206 +1,131 @@
 import csv
 import io
 import json
+import urllib.error
 import urllib.request
 from datetime import datetime, timezone
+
 import yfinance as yf
 
+ECB_URL = (
+    "https://data-api.ecb.europa.eu/service/data/YC/"
+    "B.U2.EUR.4F.G_N_A.SV_C_YM.SR_10Y?lastNObservations=30&format=csvdata"
+)
 
-def _extract_close(df, ticker=None):
+
+def fetch_yf_series(ticker: str, period: str = "5d", interval: str = "15m"):
+    df = yf.download(ticker, period=period, interval=interval, progress=False, auto_adjust=False)
     if df is None or df.empty:
         return None
-    if ticker and hasattr(df.columns, "nlevels") and df.columns.nlevels > 1:
-        if ticker in df.columns.get_level_values(0):
-            s = df[ticker]["Close"]
-        else:
-            return None
+    if hasattr(df.columns, "nlevels") and df.columns.nlevels > 1:
+        close = df["Close"].iloc[:, 0]
     else:
-        s = df["Close"]
-    if hasattr(s, "columns"):
-        s = s.iloc[:, 0]
-    return s.dropna()
+        close = df["Close"]
+    close = close.dropna()
+    if close.empty:
+        return None
+
+    last_date = close.index[-1].date()
+    day_series = close[close.index.date == last_date]
+    if len(day_series) < 2:
+        day_series = close.tail(30)
+
+    points = [round(float(x), 4) for x in day_series.tolist()]
+    current_val = float(points[-1])
+
+    prev_close = None
+    daily_df = yf.download(ticker, period="5d", interval="1d", progress=False, auto_adjust=False)
+    if daily_df is not None and not daily_df.empty:
+        d_close = daily_df["Close"].iloc[:, 0] if hasattr(daily_df.columns, "nlevels") and daily_df.columns.nlevels > 1 else daily_df["Close"]
+        d_close = d_close.dropna()
+        if len(d_close) >= 2:
+            prev_close = float(d_close.iloc[-2])
+
+    if prev_close is None or prev_close == 0:
+        prev_close = float(points[0])
+
+    change = current_val - prev_close
+    change_pct = (change / prev_close * 100.0) if prev_close else 0.0
+
+    return {
+        "ticker": ticker,
+        "timeframe": "1D",
+        "value": round(current_val, 4),
+        "change": round(change, 4),
+        "change_pct": round(change_pct, 2),
+        "points": points[-40:],
+    }
 
 
-def fetch_1d_series(ticker):
-    for period, interval in [("1d", "5m"), ("1d", "15m"), ("5d", "15m")]:
-        try:
-            df = yf.download(
-                ticker,
-                period=period,
-                interval=interval,
-                progress=False,
-                auto_adjust=False,
-            )
-            close = _extract_close(df)
-            if close is None or len(close) < 2:
-                continue
+def fetch_credit_spread():
+    hyg = yf.download("HYG", period="5d", interval="15m", progress=False, auto_adjust=False)
+    iei = yf.download("IEI", period="5d", interval="15m", progress=False, auto_adjust=False)
+    if hyg is None or iei is None or hyg.empty or iei.empty:
+        return None
 
-            if period == "1d":
-                series_s = close
-            else:
-                last_day = close.index[-1].date()
-                series_s = close[close.index.date == last_day]
-                if len(series_s) < 2:
-                    series_s = close.tail(40)
+    hyg_c = hyg["Close"].iloc[:, 0] if hasattr(hyg.columns, "nlevels") and hyg.columns.nlevels > 1 else hyg["Close"]
+    iei_c = iei["Close"].iloc[:, 0] if hasattr(iei.columns, "nlevels") and iei.columns.nlevels > 1 else iei["Close"]
 
-            points = [float(x) for x in series_s.tolist()]
-            if len(points) < 2:
-                continue
+    ratio = (hyg_c / iei_c).dropna()
+    if ratio.empty:
+        return None
 
-            first_val = points[0]
-            last_val = points[-1]
-            diff = last_val - first_val
-            pct = (diff / first_val * 100.0) if first_val else 0.0
+    last_date = ratio.index[-1].date()
+    day_ratio = ratio[ratio.index.date == last_date]
+    if len(day_ratio) < 2:
+        day_ratio = ratio.tail(30)
 
-            return {
-                "ticker": ticker,
-                "timeframe": "1D",
-                "value": round(last_val, 3),
-                "change": round(diff, 3),
-                "change_pct": round(pct, 2),
-                "points": [round(x, 3) for x in points[-80:]],
-            }
-        except Exception:
-            continue
-    return None
+    points = [round(float(x), 4) for x in day_ratio.tolist()]
+    current_val = float(points[-1])
+    base_val = float(points[0])
+    change = current_val - base_val
+    change_pct = (change / base_val * 100.0) if base_val else 0.0
 
-
-def fetch_1d_ratio(num_ticker, den_ticker):
-    for period, interval in [("1d", "5m"), ("1d", "15m"), ("5d", "15m")]:
-        try:
-            df = yf.download(
-                [num_ticker, den_ticker],
-                period=period,
-                interval=interval,
-                group_by="ticker",
-                progress=False,
-                auto_adjust=False,
-            )
-            num = _extract_close(df, num_ticker)
-            den = _extract_close(df, den_ticker)
-            if num is None or den is None:
-                continue
-
-            num, den = num.align(den, join="inner")
-            ratio = (num / den).dropna()
-            if len(ratio) < 2:
-                continue
-
-            if period != "1d":
-                last_day = ratio.index[-1].date()
-                day_ratio = ratio[ratio.index.date == last_day]
-                if len(day_ratio) >= 2:
-                    ratio = day_ratio
-
-            points = [float(x) for x in ratio.tolist()[-80:]]
-            if len(points) < 2:
-                continue
-
-            first_val = points[0]
-            last_val = points[-1]
-            diff = last_val - first_val
-            pct = (diff / first_val * 100.0) if first_val else 0.0
-
-            return {
-                "ticker": f"{num_ticker} / {den_ticker}",
-                "timeframe": "1D",
-                "value": round(last_val, 4),
-                "change": round(diff, 4),
-                "change_pct": round(pct, 2),
-                "points": [round(x, 4) for x in points],
-            }
-        except Exception:
-            continue
-    return None
+    return {
+        "ticker": "HYG / IEI",
+        "timeframe": "1D",
+        "value": round(current_val, 4),
+        "change": round(change, 4),
+        "change_pct": round(change_pct, 2),
+        "points": points[-40:],
+    }
 
 
 def fetch_ecb_eu10y():
-    url = (
-        "https://data-api.ecb.europa.eu/service/data/"
-        "YC/B.U2.EUR.4F.G_N_A.SV_C_YM.SR_10Y?lastNObservations=10&format=csvdata"
+    req = urllib.request.Request(
+        ECB_URL,
+        headers={
+            "Accept": "text/csv,application/csv,*/*",
+            "User-Agent": "MarketPulseBot/1.0 (+https://github.com/)",
+        },
     )
     try:
-        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-        with urllib.request.urlopen(req, timeout=15) as resp:
-            text = resp.read().decode("utf-8", errors="replace")
-
-        reader = csv.DictReader(io.StringIO(text))
-        rows = []
-        for row in reader:
-            obs_val = row.get("OBS_VALUE")
-            period = row.get("TIME_PERIOD")
-            if obs_val is None or obs_val == "":
-                continue
-            try:
-                rows.append((period, float(obs_val)))
-            except ValueError:
-                continue
-
-        rows.sort(key=lambda x: x[0])
-        if not rows:
-            return None
-
-        points = [v for _, v in rows]
-        last_val = points[-1]
-        prev_val = points[-2] if len(points) >= 2 else last_val
-        diff = last_val - prev_val
-        pct = (diff / prev_val * 100.0) if prev_val else 0.0
-
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            raw = resp.read().decode("utf-8", errors="replace")
+    except (urllib.error.URLError, TimeoutError, Exception) as exc:
         return {
             "ticker": "ECB 10Y (AAA)",
             "timeframe": "1D",
-            "value": round(last_val, 2),
-            "change": round(diff, 2),
-            "change_pct": round(pct, 2),
-            "points": [round(v, 2) for v in points],
+            "value": None,
+            "change": 0.0,
+            "change_pct": 0.0,
+            "points": [],
+            "note": f"ECB fetch failed: {type(exc).__name__}",
         }
-    except Exception:
-        return None
 
+    reader = csv.DictReader(io.StringIO(raw))
+    rows = []
+    for row in reader:
+        period = (row.get("TIME_PERIOD") or "").strip()
+        obs_raw = (row.get("OBS_VALUE") or "").strip()
+        if not period or not obs_raw:
+            continue
+        try:
+            val = float(obs_raw)
+        except ValueError:
+            continue
+        rows.append((period, val))
 
-def main():
-    existing = {}
-    try:
-        with open("bonds.json", "r", encoding="utf-8") as f:
-            existing = json.load(f)
-    except Exception:
-        existing = {}
-
-    us_10y = fetch_1d_series("^TNX")
-    eu_10y = fetch_ecb_eu10y()
-    credit_spread = fetch_1d_ratio("HYG", "IEI")
-
-    payload = {
-        "updated_at": datetime.now(timezone.utc).isoformat(),
-        "us10y": us_10y or existing.get("us10y") or {
-            "ticker": "^TNX",
-            "timeframe": "1D",
-            "value": None,
-            "change": 0.0,
-            "change_pct": 0.0,
-            "points": [],
-        },
-        "eu10y": eu_10y or existing.get("eu10y") or {
-            "ticker": "ECB 10Y (AAA)",
-            "timeframe": "1D",
-            "value": None,
-            "change": 0.0,
-            "change_pct": 0.0,
-            "points": [],
-        },
-        "credit_spread": credit_spread or existing.get("credit_spread") or {
-            "ticker": "HYG / IEI",
-            "timeframe": "1D",
-            "value": None,
-            "change": 0.0,
-            "change_pct": 0.0,
-            "points": [],
-        },
-    }
-
-    with open("bonds.json", "w", encoding="utf-8") as f:
-        json.dump(payload, f, indent=2)
-
-
-if __name__ == "__main__":
-    main()
+    rows.sort(key=lambda x: x[0])
+    if not rows:
+        return {
