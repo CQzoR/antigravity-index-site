@@ -208,6 +208,21 @@ function saveCurrentDomOrder() {
   localStorage.setItem(STORAGE_ORDER, JSON.stringify(newOrder));
 }
 
+function swapDomCards(cardA, cardB) {
+  const grid = document.getElementById("grid");
+  if (!grid || !cardA || !cardB || cardA === cardB) return;
+
+  const placeholder = document.createElement("div");
+  placeholder.style.display = "none";
+
+  grid.insertBefore(placeholder, cardA);
+  grid.insertBefore(cardA, cardB);
+  grid.insertBefore(cardB, placeholder);
+  grid.removeChild(placeholder);
+
+  saveCurrentDomOrder();
+}
+
 function reorderDomCards(fromId, toId) {
   const grid = document.getElementById("grid");
   if (!grid || !fromId || !toId || fromId === toId) return;
@@ -216,18 +231,7 @@ function reorderDomCards(fromId, toId) {
   const toCard = grid.querySelector(`.card[data-id="${toId}"]`);
   if (!fromCard || !toCard) return;
 
-  const cards = [...grid.children];
-  const fromIdx = cards.indexOf(fromCard);
-  const toIdx = cards.indexOf(toCard);
-  if (fromIdx === -1 || toIdx === -1) return;
-
-  if (fromIdx < toIdx) {
-    grid.insertBefore(fromCard, toCard.nextSibling);
-  } else {
-    grid.insertBefore(fromCard, toCard);
-  }
-
-  saveCurrentDomOrder();
+  swapDomCards(fromCard, toCard);
 }
 
 function shiftCard(cardId, delta) {
@@ -239,14 +243,7 @@ function shiftCard(cardId, delta) {
   const nextIdx = idx + delta;
   if (nextIdx < 0 || nextIdx >= cards.length) return;
 
-  const card = cards[idx];
-  const target = cards[nextIdx];
-  if (delta > 0) {
-    grid.insertBefore(card, target.nextSibling);
-  } else {
-    grid.insertBefore(card, target);
-  }
-  saveCurrentDomOrder();
+  swapDomCards(cards[idx], cards[nextIdx]);
 }
 
 function syncCardDragState() {
@@ -256,7 +253,7 @@ function syncCardDragState() {
     card.draggable = isEditMode && !touch;
     if (header) {
       header.title = isEditMode
-        ? "Σύρε την κεφαλίδα ή χρησιμοποίησε τα βέλη"
+        ? "Σύρε την κεφαλίδα ή χρησιμοποίησε τα βέλη για swap"
         : "";
     }
   });
@@ -285,8 +282,8 @@ function renderCards() {
           <span class="card-tag">${tag}</span>
         </div>
         <div class="edit-move-btns">
-          <button type="button" class="move-btn move-prev" title="Μετακίνηση πίσω">←</button>
-          <button type="button" class="move-btn move-next" title="Μετακίνηση μπροστά">→</button>
+          <button type="button" class="move-btn move-prev" title="Ανταλλαγή με προηγούμενη">←</button>
+          <button type="button" class="move-btn move-next" title="Ανταλλαγή με επόμενη">→</button>
           <span class="drag-handle" aria-hidden="true">⋮⋮</span>
         </div>
       </div>
