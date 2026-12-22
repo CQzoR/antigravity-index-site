@@ -15,15 +15,18 @@ const DEFAULT_INSTRUMENTS = [
 
 const STORAGE_MODE = "mp_mode";
 const STORAGE_SIZE = "mp_size";
+const STORAGE_RANGE = "mp_range";
 const STORAGE_ORDER = "mp_order";
 const STORAGE_EDIT = "mp_edit";
 
 let currentMode = localStorage.getItem(STORAGE_MODE) || "auto";
 let currentSize = localStorage.getItem(STORAGE_SIZE) || "fit";
+let currentRange = localStorage.getItem(STORAGE_RANGE) || "1D";
 let isEditMode = localStorage.getItem(STORAGE_EDIT) === "1";
 let isPseudoFullscreen = false;
 let lastResolvedIsFutures = null;
 let bondsCache = null;
+let rangeRenderTimer = null;
 
 let draggedId = null;
 let pointerDragState = null;
@@ -114,7 +117,7 @@ function createMiniChartWidget(symbol) {
     width: "100%",
     height: "100%",
     locale: "en",
-    dateRange: "1D",
+    dateRange: currentRange,
     colorTheme: "dark",
     isTransparent: true,
     autosize: true,
@@ -496,6 +499,19 @@ function initControls() {
       document.querySelectorAll("[data-size]").forEach(b => b.classList.toggle("active", b === btn));
     });
   });
+
+  const rangeSelect = document.getElementById("range-select");
+  if (rangeSelect) {
+    rangeSelect.value = currentRange;
+    rangeSelect.addEventListener("change", () => {
+      currentRange = rangeSelect.value;
+      localStorage.setItem(STORAGE_RANGE, currentRange);
+      clearTimeout(rangeRenderTimer);
+      rangeRenderTimer = setTimeout(() => {
+        renderCards();
+      }, 120);
+    });
+  }
 
   const editBtn = document.getElementById("edit-mode-btn");
   if (editBtn) {
