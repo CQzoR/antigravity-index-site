@@ -105,6 +105,7 @@ def fetch_ecb_eu10y():
         with urllib.request.urlopen(req, timeout=20) as resp:
             raw = resp.read().decode("utf-8", errors="replace")
     except (urllib.error.URLError, TimeoutError, Exception) as exc:
+        print(f"[ECB] fetch failed: {type(exc).__name__}: {exc}")
         return {
             "ticker": "ECB 10Y (AAA)",
             "timeframe": "1D",
@@ -129,6 +130,8 @@ def fetch_ecb_eu10y():
         rows.append((period, val))
 
     rows.sort(key=lambda x: x[0])
+    print(f"[ECB] rows={len(rows)}, last={rows[-1] if rows else None}")
+
     if not rows:
         return {
             "ticker": "ECB 10Y (AAA)",
@@ -143,4 +146,51 @@ def fetch_ecb_eu10y():
     points = [round(v, 4) for _, v in rows[-30:]]
     current_val = float(rows[-1][1])
     prev_val = float(rows[-2][1]) if len(rows) >= 2 else current_val
-    change = current
+    change = current_val - prev_val
+    change_pct = (change / prev_val * 100.0) if prev_val else 0.0
+
+    return {
+        "ticker": "ECB 10Y (AAA)",
+        "timeframe": "1D",
+        "value": round(current_val, 3),
+        "change": round(change, 3),
+        "change_pct": round(change_pct, 2),
+        "points": points,
+        "as_of": rows[-1][0],
+    }
+
+
+def main():
+    us10y = fetch_yf_series("^TNX")
+    credit = fetch_credit_spread()
+    eu10y = fetch_ecb_eu10y()
+
+    payload = {
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+        "us10y": us10y
+        or {
+            "ticker": "^TNX",
+            "timeframe": "1D",
+            "value": None,
+            "change": 0.0,
+            "change_pct": 0.0,
+            "points": [],
+        },
+        "eu10y": eu10y,
+        "credit_spread": credit
+        or {
+            "ticker": "HYG / IEI",
+            "timeframe": "1D",
+            "value": None,
+            "change": 0.0,
+            "change_pct": 0.0,
+            "points": [],
+        },
+    }
+
+    with open("bonds.json", "w", encoding="utf-8") as f:
+        json.dump(payload, f, indent=2)
+
+
+if __name__ == "__main__":
+    main()
