@@ -1,4 +1,7 @@
+import csv
+import io
 import json
+import urllib.request
 from datetime import datetime, timezone
 import yfinance as yf
 
@@ -111,6 +114,50 @@ def fetch_1d_ratio(num_ticker, den_ticker):
     return None
 
 
+def fetch_ecb_eu10y():
+    url = (
+        "https://data-api.ecb.europa.eu/service/data/"
+        "YC/B.U2.EUR.4F.G_N_A.SV_C_YM.SR_10Y?lastNObservations=10&format=csvdata"
+    )
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            text = resp.read().decode("utf-8", errors="replace")
+
+        reader = csv.DictReader(io.StringIO(text))
+        rows = []
+        for row in reader:
+            obs_val = row.get("OBS_VALUE")
+            period = row.get("TIME_PERIOD")
+            if obs_val is None or obs_val == "":
+                continue
+            try:
+                rows.append((period, float(obs_val)))
+            except ValueError:
+                continue
+
+        rows.sort(key=lambda x: x[0])
+        if not rows:
+            return None
+
+        points = [v for _, v in rows]
+        last_val = points[-1]
+        prev_val = points[-2] if len(points) >= 2 else last_val
+        diff = last_val - prev_val
+        pct = (diff / prev_val * 100.0) if prev_val else 0.0
+
+        return {
+            "ticker": "ECB 10Y (AAA)",
+            "timeframe": "1D",
+            "value": round(last_val, 2),
+            "change": round(diff, 2),
+            "change_pct": round(pct, 2),
+            "points": [round(v, 2) for v in points],
+        }
+    except Exception:
+        return None
+
+
 def main():
     existing = {}
     try:
@@ -120,6 +167,7 @@ def main():
         existing = {}
 
     us_10y = fetch_1d_series("^TNX")
+    eu_10y = fetch_ecb_eu10y()
     credit_spread = fetch_1d_ratio("HYG", "IEI")
 
     payload = {
@@ -132,14 +180,13 @@ def main():
             "change_pct": 0.0,
             "points": [],
         },
-        "eu10y": existing.get("eu10y") or {
-            "ticker": "EU10Y",
+        "eu10y": eu_10y or existing.get("eu10y") or {
+            "ticker": "ECB 10Y (AAA)",
             "timeframe": "1D",
             "value": None,
             "change": 0.0,
             "change_pct": 0.0,
             "points": [],
-            "note": "No yfinance EU yield feed",
         },
         "credit_spread": credit_spread or existing.get("credit_spread") or {
             "ticker": "HYG / IEI",
