@@ -9,7 +9,9 @@
   --futures: #d97706;
 }
 
-* {
+*,
+*::before,
+*::after {
   box-sizing: border-box;
 }
 
@@ -95,7 +97,8 @@ body {
 }
 
 .seg-btn,
-.icon-btn {
+.icon-btn,
+.edit-btn {
   background: transparent;
   color: var(--muted);
   border: 0;
@@ -104,6 +107,8 @@ body {
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .seg-btn.active {
@@ -111,10 +116,18 @@ body {
   color: #fff;
 }
 
-.icon-btn {
+.icon-btn,
+.edit-btn {
   background: var(--panel);
   border: 1px solid var(--border);
   color: var(--text);
+}
+
+.edit-btn[aria-pressed="true"],
+body.edit-mode .edit-btn {
+  background: rgba(59, 130, 246, 0.2);
+  border-color: var(--accent);
+  color: #93c5fd;
 }
 
 .cards-grid {
@@ -152,6 +165,11 @@ body.size-l .cards-grid {
   touch-action: pan-y;
 }
 
+body.edit-mode .card {
+  border-style: dashed;
+  border-color: rgba(59, 130, 246, 0.55);
+}
+
 .card.dragging {
   opacity: 0.45;
 }
@@ -167,9 +185,15 @@ body.size-l .cards-grid {
   padding: 6px 10px;
   background: rgba(255, 255, 255, 0.02);
   border-bottom: 1px solid var(--border);
-  cursor: grab;
+  cursor: default;
   user-select: none;
+  -webkit-user-select: none;
   touch-action: pan-y;
+}
+
+body.edit-mode .card-header {
+  cursor: grab;
+  background: rgba(59, 130, 246, 0.08);
 }
 
 .card-title-wrap {
@@ -197,9 +221,17 @@ body.size-l .cards-grid {
 }
 
 .drag-handle {
+  display: none;
   color: var(--muted);
   font-size: 13px;
   line-height: 1;
+  padding: 2px 4px;
+  touch-action: manipulation;
+}
+
+body.edit-mode .drag-handle {
+  display: inline-flex;
+  align-items: center;
 }
 
 .widget-slot {
@@ -207,6 +239,14 @@ body.size-l .cards-grid {
   min-height: 0;
   position: relative;
   touch-action: pan-y;
+}
+
+body.edit-mode .widget-slot::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: rgba(11, 15, 23, 0.25);
+  pointer-events: none;
 }
 
 .tradingview-widget-container {
@@ -237,16 +277,6 @@ body.size-l .cards-grid {
   }
 
   .card {
-    -webkit-user-select: none;
-    user-select: none;
     -webkit-touch-callout: none;
-  }
-
-  .card-header {
-    cursor: default;
-  }
-
-  .drag-handle {
-    display: none;
   }
 }
