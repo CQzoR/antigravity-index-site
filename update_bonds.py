@@ -13,8 +13,7 @@ ECB_URL = (
 )
 
 
-def fetch_yf_series(ticker: str, period: str = "5d", interval: str = "15m"):
-    df = yf.download(ticker, period=period, interval=interval, progress=False, auto_adjust=False)
+def _extract_close(df):
     if df is None or df.empty:
         return None
     if hasattr(df.columns, "nlevels") and df.columns.nlevels > 1:
@@ -22,7 +21,13 @@ def fetch_yf_series(ticker: str, period: str = "5d", interval: str = "15m"):
     else:
         close = df["Close"]
     close = close.dropna()
-    if close.empty:
+    return None if close.empty else close
+
+
+def fetch_yf_series(ticker: str, period: str = "5d", interval: str = "15m"):
+    df = yf.download(ticker, period=period, interval=interval, progress=False, auto_adjust=False)
+    close = _extract_close(df)
+    if close is None:
         return None
 
     last_date = close.index[-1].date()
@@ -35,11 +40,9 @@ def fetch_yf_series(ticker: str, period: str = "5d", interval: str = "15m"):
 
     prev_close = None
     daily_df = yf.download(ticker, period="5d", interval="1d", progress=False, auto_adjust=False)
-    if daily_df is not None and not daily_df.empty:
-        d_close = daily_df["Close"].iloc[:, 0] if hasattr(daily_df.columns, "nlevels") and daily_df.columns.nlevels > 1 else daily_df["Close"]
-        d_close = d_close.dropna()
-        if len(d_close) >= 2:
-            prev_close = float(d_close.iloc[-2])
+    d_close = _extract_close(daily_df)
+    if d_close is not None and len(d_close) >= 2:
+        prev_close = float(d_close.iloc[-2])
 
     if prev_close is None or prev_close == 0:
         prev_close = float(points[0])
@@ -58,13 +61,12 @@ def fetch_yf_series(ticker: str, period: str = "5d", interval: str = "15m"):
 
 
 def fetch_credit_spread():
-    hyg = yf.download("HYG", period="5d", interval="15m", progress=False, auto_adjust=False)
-    iei = yf.download("IEI", period="5d", interval="15m", progress=False, auto_adjust=False)
-    if hyg is None or iei is None or hyg.empty or iei.empty:
+    hyg_df = yf.download("HYG", period="5d", interval="15m", progress=False, auto_adjust=False)
+    iei_df = yf.download("IEI", period="5d", interval="15m", progress=False, auto_adjust=False)
+    hyg_c = _extract_close(hyg_df)
+    iei_c = _extract_close(iei_df)
+    if hyg_c is None or iei_c is None:
         return None
-
-    hyg_c = hyg["Close"].iloc[:, 0] if hasattr(hyg.columns, "nlevels") and hyg.columns.nlevels > 1 else hyg["Close"]
-    iei_c = iei["Close"].iloc[:, 0] if hasattr(iei.columns, "nlevels") and iei.columns.nlevels > 1 else iei["Close"]
 
     ratio = (hyg_c / iei_c).dropna()
     if ratio.empty:
@@ -129,3 +131,16 @@ def fetch_ecb_eu10y():
     rows.sort(key=lambda x: x[0])
     if not rows:
         return {
+            "ticker": "ECB 10Y (AAA)",
+            "timeframe": "1D",
+            "value": None,
+            "change": 0.0,
+            "change_pct": 0.0,
+            "points": [],
+            "note": "ECB CSV returned no observations",
+        }
+
+    points = [round(v, 4) for _, v in rows[-30:]]
+    current_val = float(rows[-1][1])
+    prev_val = float(rows[-2][1]) if len(rows) >= 2 else current_val
+    change = current
