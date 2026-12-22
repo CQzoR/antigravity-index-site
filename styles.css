@@ -226,13 +226,15 @@ body.edit-mode .card-header {
   color: var(--muted);
   font-size: 13px;
   line-height: 1;
-  padding: 2px 4px;
+  padding: 2px 6px;
   touch-action: manipulation;
 }
 
 body.edit-mode .drag-handle {
   display: inline-flex;
   align-items: center;
+  touch-action: none;
+  cursor: grab;
 }
 
 .widget-slot {
@@ -315,19 +317,16 @@ body.edit-mode .widget-slot::after {
     padding: 8px;
   }
 
-  /* Fit: 2x2 στην οθόνη (~4 κάρτες ταυτόχρονα) */
   body.size-fit .cards-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     grid-auto-rows: calc((100dvh - 122px) / 2);
   }
 
-  /* M: 2 στήλες με λίγο πιο άνετο ύψος */
   body.size-m .cards-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     grid-auto-rows: 195px;
   }
 
-  /* L: 1 στήλη μεγάλη */
   body.size-l .cards-grid {
     grid-template-columns: 1fr;
     grid-auto-rows: 250px;
