@@ -25,7 +25,7 @@ let lastResolvedIsFutures = null;
 let bondsCache = null;
 
 let draggedId = null;
-let touchDragState = null;
+let pointerDragState = null;
 
 function isTouchDevice() {
   return window.matchMedia("(hover: none) and (pointer: coarse)").matches;
@@ -189,17 +189,27 @@ function createBondCardWidget(bondKey) {
   return wrap;
 }
 
-function persistOrder(fromId, toId) {
-  if (!fromId || !toId || fromId === toId) return;
-  const list = getOrderedInstruments().map(i => i.id);
-  const fromIdx = list.indexOf(fromId);
-  const toIdx = list.indexOf(toId);
+function reorderDomCards(fromId, toId) {
+  const grid = document.getElementById("grid");
+  if (!grid || !fromId || !toId || fromId === toId) return;
+
+  const fromCard = grid.querySelector(`.card[data-id="${fromId}"]`);
+  const toCard = grid.querySelector(`.card[data-id="${toId}"]`);
+  if (!fromCard || !toCard) return;
+
+  const cards = [...grid.children];
+  const fromIdx = cards.indexOf(fromCard);
+  const toIdx = cards.indexOf(toCard);
   if (fromIdx === -1 || toIdx === -1) return;
 
-  const [moved] = list.splice(fromIdx, 1);
-  list.splice(toIdx, 0, moved);
-  localStorage.setItem(STORAGE_ORDER, JSON.stringify(list));
-  renderCards();
+  if (fromIdx < toIdx) {
+    grid.insertBefore(fromCard, toCard.nextSibling);
+  } else {
+    grid.insertBefore(fromCard, toCard);
+  }
+
+  const newOrder = [...grid.querySelectorAll(".card")].map(c => c.dataset.id);
+  localStorage.setItem(STORAGE_ORDER, JSON.stringify(newOrder));
 }
 
 function syncCardDragState() {
@@ -250,7 +260,7 @@ function renderCards() {
     }
 
     attachDesktopDragEvents(card);
-    attachHandleTouchDrag(card);
+    attachHandlePointerDrag(card);
     grid.appendChild(card);
   });
 
@@ -295,62 +305,64 @@ function attachDesktopDragEvents(card) {
     const targetId = card.dataset.id;
     const sourceId = draggedId;
     draggedId = null;
-    persistOrder(sourceId, targetId);
+    reorderDomCards(sourceId, targetId);
   });
 }
 
-function attachHandleTouchDrag(card) {
+function attachHandlePointerDrag(card) {
   const handle = card.querySelector(".drag-handle");
   if (!handle) return;
 
-  handle.addEventListener("touchstart", (e) => {
-    if (!isEditMode || e.touches.length !== 1) return;
-    const t = e.touches[0];
-    touchDragState = {
+  handle.addEventListener("pointerdown", (e) => {
+    if (!isEditMode) return;
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+
+    e.preventDefault();
+    try {
+      handle.setPointerCapture(e.pointerId);
+    } catch {}
+
+    pointerDragState = {
+      pointerId: e.pointerId,
       sourceId: card.dataset.id,
-      startX: t.clientX,
-      startY: t.clientY,
-      locked: false,
       targetId: null
     };
     card.classList.add("dragging");
-  }, { passive: true });
+  });
 
-  handle.addEventListener("touchmove", (e) => {
-    if (!isEditMode || !touchDragState || e.touches.length !== 1) return;
-    const t = e.touches[0];
-    const dx = Math.abs(t.clientX - touchDragState.startX);
-    const dy = Math.abs(t.clientY - touchDragState.startY);
-
-    if (!touchDragState.locked && (dx > 8 || dy > 8)) {
-      touchDragState.locked = true;
-    }
-    if (!touchDragState.locked) return;
-
+  handle.addEventListener("pointermove", (e) => {
+    if (!isEditMode || !pointerDragState || pointerDragState.pointerId !== e.pointerId) return;
     e.preventDefault();
-    const el = document.elementFromPoint(t.clientX, t.clientY);
+
+    const el = document.elementFromPoint(e.clientX, e.clientY);
     const targetCard = el ? el.closest(".card") : null;
     document.querySelectorAll(".card").forEach(c => c.classList.remove("drag-over"));
-    if (targetCard && targetCard.dataset.id !== touchDragState.sourceId) {
-      targetCard.classList.add("drag-over");
-      touchDragState.targetId = targetCard.dataset.id;
-    } else {
-      touchDragState.targetId = null;
-    }
-  }, { passive: false });
 
-  const finishTouchDrag = () => {
-    if (!touchDragState) return;
-    const { sourceId, targetId } = touchDragState;
-    touchDragState = null;
+    if (targetCard && targetCard.dataset.id !== pointerDragState.sourceId) {
+      targetCard.classList.add("drag-over");
+      pointerDragState.targetId = targetCard.dataset.id;
+    } else {
+      pointerDragState.targetId = null;
+    }
+  });
+
+  const finishPointerDrag = (e) => {
+    if (!pointerDragState || pointerDragState.pointerId !== e.pointerId) return;
+    const { sourceId, targetId } = pointerDragState;
+    pointerDragState = null;
+
+    try {
+      handle.releasePointerCapture(e.pointerId);
+    } catch {}
+
     document.querySelectorAll(".card").forEach(c => c.classList.remove("dragging", "drag-over"));
     if (isEditMode && targetId) {
-      persistOrder(sourceId, targetId);
+      reorderDomCards(sourceId, targetId);
     }
   };
 
-  handle.addEventListener("touchend", finishTouchDrag, { passive: true });
-  handle.addEventListener("touchcancel", finishTouchDrag, { passive: true });
+  handle.addEventListener("pointerup", finishPointerDrag);
+  handle.addEventListener("pointercancel", finishPointerDrag);
 }
 
 function applyEditModeClass() {
