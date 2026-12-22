@@ -1,0 +1,9 @@
+{
+  "name": "MarketPulse 1D",
+  "short_name": "MarketPulse",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#090d12",
+  "theme_color": "#090d12",
+  "orientation": "any"
+}
