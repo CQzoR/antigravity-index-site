@@ -1,42 +1,33 @@
-<!DOCTYPE html>
-<html lang="el">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>MarketPulse — Live 1D Dashboard</title>
-  <link rel="manifest" href="manifest.json" />
-  <meta name="theme-color" content="#090d12" />
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b0f17'/%3E%3Crect x='2' y='2' width='60' height='60' rx='12' fill='none' stroke='%233b82f6' stroke-opacity='0.45' stroke-width='2'/%3E%3Cpath d='M12 42 L24 30 L33 37 L50 18' fill='none' stroke='%2310b981' stroke-width='5' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='50' cy='18' r='4.5' fill='%233b82f6'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="styles.css?v=12" />
-</head>
-<body class="size-fit">
-  <header class="topbar">
-    <div class="brand-group">
-      <h1 class="logo">MarketPulse</h1>
-      <span id="market-badge" class="badge">Loading...</span>
-      <span id="ny-clock" class="clock">--:-- ET</span>
+<header class="topbar">
+  <div class="brand-wrap">
+    <span class="brand">MarketPulse</span>
+    <span id="ny-clock" class="clock">--:-- ET</span>
+    <span id="market-badge" class="badge">Loading</span>
+  </div>
+
+  <div class="controls">
+    <div class="seg-group" data-group="mode">
+      <button type="button" class="seg-btn" data-mode="auto">Auto</button>
+      <button type="button" class="seg-btn" data-mode="cash">Cash</button>
+      <button type="button" class="seg-btn" data-mode="futures">Futures</button>
     </div>
 
-    <div class="controls-group">
-      <div class="segmented" title="Market Mode">
-        <button data-mode="auto" class="seg-btn active" type="button">Auto</button>
-        <button data-mode="cash" class="seg-btn" type="button">Cash</button>
-        <button data-mode="futures" class="seg-btn" type="button">Futures</button>
-      </div>
-
-      <div class="segmented" title="Card Size">
-        <button data-size="fit" class="seg-btn active" type="button">Fit</button>
-        <button data-size="m" class="seg-btn" type="button">M</button>
-        <button data-size="l" class="seg-btn" type="button">L</button>
-      </div>
-
-      <button id="edit-mode-btn" class="edit-btn" type="button" aria-pressed="false" title="Επεξεργασία διάταξης">Edit</button>
-      <button id="fullscreen-btn" class="icon-btn" type="button" aria-pressed="false" title="Πλήρης οθόνη">⛶</button>
+    <div class="seg-group" data-group="size">
+      <button type="button" class="seg-btn" data-size="fit">Fit</button>
+      <button type="button" class="seg-btn" data-size="m">M</button>
+      <button type="button" class="seg-btn" data-size="l">L</button>
     </div>
-  </header>
 
-  <main id="grid" class="cards-grid" aria-label="Live Market Cards"></main>
+    <label class="sr-only" for="range-select">Timeframe</label>
+    <select id="range-select" class="range-select" aria-label="Timeframe">
+      <option value="1D">1D</option>
+      <option value="5D">5D</option>
+      <option value="1M">1M</option>
+      <option value="3M">3M</option>
+      <option value="12M">1Y</option>
+    </select>
 
-  <script src="app.js?v=14"></script>
-</body>
-</html>
+    <button type="button" id="edit-mode-btn" class="action-btn" aria-pressed="false">Edit</button>
+    <button type="button" id="fullscreen-btn" class="action-btn" aria-pressed="false" title="Fullscreen">⛶</button>
+  </div>
+</header>
