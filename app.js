@@ -5,7 +5,7 @@ const DEFAULT_INSTRUMENTS = [
   { id: "rut", name: "Russell 2000", cash: "OANDA:US2000USD", cashTag: "RUT", futures: "OANDA:US2000USD", futuresTag: "RTY1!" },
   { id: "us10y", name: "US 10Y Yield", type: "bond-json", bondKey: "us10y", cashTag: "US10Y%", futuresTag: "US10Y%" },
   { id: "eu10y", name: "EU 10Y Yield", type: "bond-json", bondKey: "eu10y", cashTag: "DE/EU10Y%", futuresTag: "DE/EU10Y%" },
-  { id: "credit", name: "Credit", type: "tv-ratio", ratioSymbol: "AMEX:HYG/AMEX:IEI", bondKey: "credit_spread", cashTag: "HYG/IEI", futuresTag: "HYG/IEI" },
+  { id: "credit", name: "Credit", type: "bond-json", bondKey: "credit_spread", cashTag: "HYG/IEI", futuresTag: "HYG/IEI" },
   { id: "vix", name: "VIX", cash: "CAPITALCOM:VIX", cashTag: "VIX", futures: "CAPITALCOM:VIX", futuresTag: "VIX" },
   { id: "dxy", name: "DXY", cash: "CAPITALCOM:DXY", cashTag: "DXY", futures: "CAPITALCOM:DXY", futuresTag: "DXY" },
   { id: "btc", name: "Bitcoin USD", cash: "BINANCE:BTCUSDT", cashTag: "BTC", futures: "BINANCE:BTCUSDT", futuresTag: "BTC" },
@@ -195,11 +195,9 @@ function createBondCardWidget(bondKey) {
 
 function refreshBondSlotsOnly() {
   document.querySelectorAll('.widget-slot[data-bond-key]').forEach(slot => {
-    if (slot.dataset.fallbackActive === "1" || slot.dataset.bondKey !== "credit_spread") {
-      const key = slot.dataset.bondKey;
-      slot.innerHTML = "";
-      slot.appendChild(createBondCardWidget(key));
-    }
+    const key = slot.dataset.bondKey;
+    slot.innerHTML = "";
+    slot.appendChild(createBondCardWidget(key));
   });
 }
 
@@ -303,21 +301,7 @@ function renderCards() {
     });
 
     const slot = card.querySelector(".widget-slot");
-    if (item.type === "tv-ratio") {
-      slot.dataset.bondKey = item.bondKey;
-      const tvWrap = createMiniChartWidget(item.ratioSymbol);
-      slot.appendChild(tvWrap);
-
-      setTimeout(() => {
-        const iframe = tvWrap.querySelector("iframe");
-        const hasHeight = iframe && iframe.getBoundingClientRect().height > 40;
-        if (!iframe || !hasHeight) {
-          slot.dataset.fallbackActive = "1";
-          slot.innerHTML = "";
-          slot.appendChild(createBondCardWidget(item.bondKey));
-        }
-      }, 3500);
-    } else if (item.type === "bond-json") {
+    if (item.type === "bond-json") {
       slot.dataset.bondKey = item.bondKey;
       slot.appendChild(createBondCardWidget(item.bondKey));
     } else {
