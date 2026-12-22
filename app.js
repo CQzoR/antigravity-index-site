@@ -22,6 +22,10 @@ let currentSize = localStorage.getItem(STORAGE_SIZE) || "fit";
 let lastResolvedIsFutures = null;
 let bondsCache = null;
 
+function isTouchDevice() {
+  return window.matchMedia("(hover: none) and (pointer: coarse)").matches;
+}
+
 function getOrderedInstruments() {
   try {
     const saved = JSON.parse(localStorage.getItem(STORAGE_ORDER) || "[]");
@@ -128,7 +132,7 @@ async function loadBondsData() {
 
 function buildSparklineSvg(points, isPositive) {
   if (!Array.isArray(points) || points.length < 2) {
-    return `<div style="display:flex;align-items:center;justify-content:center;height:100%;color:#94a3b8;font-size:12px;">Δεν υπάρχει feed στο yfinance</div>`;
+    return `<div style="display:flex;align-items:center;justify-content:center;height:100%;color:#94a3b8;font-size:12px;">Αναμονή δεδομένων feed</div>`;
   }
   const min = Math.min(...points);
   const max = Math.max(...points);
@@ -185,6 +189,7 @@ function renderCards() {
   grid.innerHTML = "";
   const isFutures = resolveIsFutures();
   const list = getOrderedInstruments();
+  const touch = isTouchDevice();
 
   list.forEach(item => {
     const symbol = isFutures ? item.futures : item.cash;
@@ -193,10 +198,10 @@ function renderCards() {
     const card = document.createElement("section");
     card.className = "card";
     card.dataset.id = item.id;
-    card.draggable = true;
+    card.draggable = !touch;
 
     card.innerHTML = `
-      <div class="card-header" title="Σύρε για να αλλάξεις σειρά">
+      <div class="card-header" title="${touch ? "" : "Σύρε για να αλλάξεις σειρά"}">
         <div class="card-title-wrap">
           <span class="card-title">${item.name}</span>
           <span class="card-tag">${tag}</span>
@@ -212,7 +217,10 @@ function renderCards() {
     } else {
       slot.appendChild(createMiniChartWidget(symbol));
     }
-    attachDragEvents(card);
+
+    if (!touch) {
+      attachDragEvents(card);
+    }
     grid.appendChild(card);
   });
 }
@@ -273,13 +281,13 @@ function initControls() {
     });
   });
 
-  document.body.className = `size-${currentSize}`;
+  applySizeClass();
   document.querySelectorAll("[data-size]").forEach(btn => {
     btn.classList.toggle("active", btn.dataset.size === currentSize);
     btn.addEventListener("click", () => {
       currentSize = btn.dataset.size;
       localStorage.setItem(STORAGE_SIZE, currentSize);
-      document.body.className = `size-${currentSize}`;
+      applySizeClass();
       document.querySelectorAll("[data-size]").forEach(b => b.classList.toggle("active", b === btn));
     });
   });
@@ -288,6 +296,11 @@ function initControls() {
     localStorage.removeItem(STORAGE_ORDER);
     renderCards();
   });
+}
+
+function applySizeClass() {
+  document.body.classList.remove("size-fit", "size-m", "size-l");
+  document.body.classList.add(`size-${currentSize}`);
 }
 
 initControls();
