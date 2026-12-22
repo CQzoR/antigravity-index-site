@@ -21,6 +21,7 @@ const STORAGE_EDIT = "mp_edit";
 let currentMode = localStorage.getItem(STORAGE_MODE) || "auto";
 let currentSize = localStorage.getItem(STORAGE_SIZE) || "fit";
 let isEditMode = localStorage.getItem(STORAGE_EDIT) === "1";
+let isPseudoFullscreen = false;
 let lastResolvedIsFutures = null;
 let bondsCache = null;
 
@@ -189,6 +190,13 @@ function createBondCardWidget(bondKey) {
   return wrap;
 }
 
+function saveCurrentDomOrder() {
+  const grid = document.getElementById("grid");
+  if (!grid) return;
+  const newOrder = [...grid.querySelectorAll(".card")].map(c => c.dataset.id);
+  localStorage.setItem(STORAGE_ORDER, JSON.stringify(newOrder));
+}
+
 function reorderDomCards(fromId, toId) {
   const grid = document.getElementById("grid");
   if (!grid || !fromId || !toId || fromId === toId) return;
@@ -208,8 +216,26 @@ function reorderDomCards(fromId, toId) {
     grid.insertBefore(fromCard, toCard);
   }
 
-  const newOrder = [...grid.querySelectorAll(".card")].map(c => c.dataset.id);
-  localStorage.setItem(STORAGE_ORDER, JSON.stringify(newOrder));
+  saveCurrentDomOrder();
+}
+
+function shiftCard(cardId, delta) {
+  const grid = document.getElementById("grid");
+  if (!grid) return;
+  const cards = [...grid.children];
+  const idx = cards.findIndex(c => c.dataset.id === cardId);
+  if (idx === -1) return;
+  const nextIdx = idx + delta;
+  if (nextIdx < 0 || nextIdx >= cards.length) return;
+
+  const card = cards[idx];
+  const target = cards[nextIdx];
+  if (delta > 0) {
+    grid.insertBefore(card, target.nextSibling);
+  } else {
+    grid.insertBefore(card, target);
+  }
+  saveCurrentDomOrder();
 }
 
 function syncCardDragState() {
@@ -219,7 +245,7 @@ function syncCardDragState() {
     card.draggable = isEditMode && !touch;
     if (header) {
       header.title = isEditMode
-        ? (touch ? "Σύρε από το ⋮⋮ για αλλαγή σειράς" : "Σύρε για να αλλάξεις σειρά")
+        ? "Σύρε την κεφαλίδα ή χρησιμοποίησε τα βέλη"
         : "";
     }
   });
@@ -247,10 +273,24 @@ function renderCards() {
           <span class="card-title">${item.name}</span>
           <span class="card-tag">${tag}</span>
         </div>
-        <span class="drag-handle" aria-hidden="true">⋮⋮</span>
+        <div class="edit-move-btns">
+          <button type="button" class="move-btn move-prev" title="Μετακίνηση πίσω">←</button>
+          <button type="button" class="move-btn move-next" title="Μετακίνηση μπροστά">→</button>
+          <span class="drag-handle" aria-hidden="true">⋮⋮</span>
+        </div>
       </div>
       <div class="widget-slot"></div>
     `;
+
+    card.querySelector(".move-prev").addEventListener("click", (e) => {
+      e.stopPropagation();
+      shiftCard(item.id, -1);
+    });
+
+    card.querySelector(".move-next").addEventListener("click", (e) => {
+      e.stopPropagation();
+      shiftCard(item.id, 1);
+    });
 
     const slot = card.querySelector(".widget-slot");
     if (item.type === "bond-json") {
@@ -260,7 +300,7 @@ function renderCards() {
     }
 
     attachDesktopDragEvents(card);
-    attachHandlePointerDrag(card);
+    attachHeaderPointerDrag(card);
     grid.appendChild(card);
   });
 
@@ -309,19 +349,27 @@ function attachDesktopDragEvents(card) {
   });
 }
 
-function attachHandlePointerDrag(card) {
-  const handle = card.querySelector(".drag-handle");
-  if (!handle) return;
+function findCardAtPoint(x, y, excludeId) {
+  const stack = document.elementsFromPoint(x, y);
+  for (const el of stack) {
+    const card = el.closest ? el.closest(".card") : null;
+    if (card && card.dataset.id !== excludeId) {
+      return card;
+    }
+  }
+  return null;
+}
 
-  handle.addEventListener("pointerdown", (e) => {
+function attachHeaderPointerDrag(card) {
+  const header = card.querySelector(".card-header");
+  if (!header) return;
+
+  header.addEventListener("pointerdown", (e) => {
     if (!isEditMode) return;
+    if (e.target.closest(".move-btn")) return;
     if (e.pointerType === "mouse" && e.button !== 0) return;
 
     e.preventDefault();
-    try {
-      handle.setPointerCapture(e.pointerId);
-    } catch {}
-
     pointerDragState = {
       pointerId: e.pointerId,
       sourceId: card.dataset.id,
@@ -330,30 +378,25 @@ function attachHandlePointerDrag(card) {
     card.classList.add("dragging");
   });
 
-  handle.addEventListener("pointermove", (e) => {
+  window.addEventListener("pointermove", (e) => {
     if (!isEditMode || !pointerDragState || pointerDragState.pointerId !== e.pointerId) return;
     e.preventDefault();
 
-    const el = document.elementFromPoint(e.clientX, e.clientY);
-    const targetCard = el ? el.closest(".card") : null;
+    const targetCard = findCardAtPoint(e.clientX, e.clientY, pointerDragState.sourceId);
     document.querySelectorAll(".card").forEach(c => c.classList.remove("drag-over"));
 
-    if (targetCard && targetCard.dataset.id !== pointerDragState.sourceId) {
+    if (targetCard) {
       targetCard.classList.add("drag-over");
       pointerDragState.targetId = targetCard.dataset.id;
     } else {
       pointerDragState.targetId = null;
     }
-  });
+  }, { passive: false });
 
   const finishPointerDrag = (e) => {
     if (!pointerDragState || pointerDragState.pointerId !== e.pointerId) return;
     const { sourceId, targetId } = pointerDragState;
     pointerDragState = null;
-
-    try {
-      handle.releasePointerCapture(e.pointerId);
-    } catch {}
 
     document.querySelectorAll(".card").forEach(c => c.classList.remove("dragging", "drag-over"));
     if (isEditMode && targetId) {
@@ -361,8 +404,55 @@ function attachHandlePointerDrag(card) {
     }
   };
 
-  handle.addEventListener("pointerup", finishPointerDrag);
-  handle.addEventListener("pointercancel", finishPointerDrag);
+  window.addEventListener("pointerup", finishPointerDrag);
+  window.addEventListener("pointercancel", finishPointerDrag);
+}
+
+function isNativeFullscreen() {
+  return Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+}
+
+function syncFullscreenUi() {
+  const active = isNativeFullscreen() || isPseudoFullscreen;
+  document.documentElement.classList.toggle("is-fullscreen", active);
+  document.body.classList.toggle("is-fullscreen", active);
+  const btn = document.getElementById("fullscreen-btn");
+  if (btn) {
+    btn.setAttribute("aria-pressed", String(active));
+    btn.textContent = active ? "✕" : "⛶";
+  }
+}
+
+async function toggleFullscreen() {
+  if (isNativeFullscreen()) {
+    try {
+      if (document.exitFullscreen) await document.exitFullscreen();
+      else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+    } catch {}
+    isPseudoFullscreen = false;
+    syncFullscreenUi();
+    return;
+  }
+
+  if (isPseudoFullscreen) {
+    isPseudoFullscreen = false;
+    syncFullscreenUi();
+    return;
+  }
+
+  const target = document.documentElement;
+  const req = target.requestFullscreen || target.webkitRequestFullscreen;
+  if (req) {
+    try {
+      await req.call(target);
+      isPseudoFullscreen = false;
+      syncFullscreenUi();
+      return;
+    } catch {}
+  }
+
+  isPseudoFullscreen = true;
+  syncFullscreenUi();
 }
 
 function applyEditModeClass() {
@@ -412,7 +502,15 @@ function initControls() {
     renderCards();
   });
 
+  const fsBtn = document.getElementById("fullscreen-btn");
+  if (fsBtn) {
+    fsBtn.addEventListener("click", toggleFullscreen);
+  }
+  document.addEventListener("fullscreenchange", syncFullscreenUi);
+  document.addEventListener("webkitfullscreenchange", syncFullscreenUi);
+
   applyEditModeClass();
+  syncFullscreenUi();
 }
 
 function applySizeClass() {
