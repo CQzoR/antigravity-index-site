@@ -117,10 +117,11 @@ function loadTvMiniChart() {
 
 // Το στιλ Baseline χωρίζει το γράφημα στην πρώτη τιμή του διαστήματος, δηλαδή στο
 // άνοιγμα της ημέρας στο 1D: πράσινο από πάνω, κόκκινο από κάτω.
-function createMiniChartWidget(symbol, dateRange = currentRange) {
+function createMiniChartWidget(symbol, dateRange = currentRange, upIsBad = false) {
   if (tvMiniChartFailed) return createIframeChartWidget(symbol, dateRange);
   const chart = document.createElement("tv-mini-chart");
-  chart.className = "tv-mini";
+  // Στο credit spread η άνοδος είναι κακή για τις μετοχές, άρα κόκκινη.
+  chart.className = upIsBad ? "tv-mini up-is-bad" : "tv-mini";
   chart.setAttribute("symbol", symbol);
   chart.setAttribute("time-frame", dateRange);
   chart.setAttribute("line-chart-type", "Baseline");
@@ -209,7 +210,7 @@ function bondReference(data, range, points, isSpread) {
   return points[0][1];
 }
 
-function buildYieldChart(points, range, ref, aboveColor, belowColor, id) {
+function buildYieldChart(points, range, ref, id) {
   const values = points.map(p => p[1]);
   const min = Math.min(...values, ref);
   const span = Math.max(...values, ref) - min || 1;
@@ -230,14 +231,14 @@ function buildYieldChart(points, range, ref, aboveColor, belowColor, id) {
     <svg class="bond-svg" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">
       <defs>
         <linearGradient id="line-${id}" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="${h}">
-          <stop offset="${split}" stop-color="${aboveColor}" />
-          <stop offset="${split}" stop-color="${belowColor}" />
+          <stop offset="${split}" stop-color="${UP_COLOR}" />
+          <stop offset="${split}" stop-color="${DOWN_COLOR}" />
         </linearGradient>
         <linearGradient id="fill-${id}" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="${h}">
-          <stop offset="0" stop-color="${aboveColor}" stop-opacity="0.28" />
-          <stop offset="${split}" stop-color="${aboveColor}" stop-opacity="0.05" />
-          <stop offset="${split}" stop-color="${belowColor}" stop-opacity="0.05" />
-          <stop offset="1" stop-color="${belowColor}" stop-opacity="0.28" />
+          <stop offset="0" stop-color="${UP_COLOR}" stop-opacity="0.28" />
+          <stop offset="${split}" stop-color="${UP_COLOR}" stop-opacity="0.05" />
+          <stop offset="${split}" stop-color="${DOWN_COLOR}" stop-opacity="0.05" />
+          <stop offset="1" stop-color="${DOWN_COLOR}" stop-opacity="0.28" />
         </linearGradient>
       </defs>
       <polygon fill="url(#fill-${id})" points="0,${refY} ${coords} ${w},${refY}" />
@@ -248,23 +249,35 @@ function buildYieldChart(points, range, ref, aboveColor, belowColor, id) {
   `;
 }
 
+// Το feed δίνει τη μεταβολή του credit spread, όπου η άνοδος είναι κακή. Η κάρτα δείχνει το
+// αντίθετό της, ώστε όπως στις μετοχές: πάνω = risk on, κάτω = risk off.
+function invertSpread(data) {
+  const negate = v => (v === 0 ? 0 : -v);
+  return {
+    ...data,
+    label: "US HY credit (est.)",
+    change_bp: negate(data.change_bp),
+    note: "↑ risk on · ↓ risk off",
+    series: Object.fromEntries(
+      Object.entries(data.series || {}).map(([range, points]) => [range, points.map(([t, v]) => [t, negate(v)])])
+    )
+  };
+}
+
 function createBondCardWidget(bondKey) {
   const wrap = document.createElement("div");
   wrap.className = "bond-card";
 
-  const data = bondsCache && bondsCache[bondKey] ? bondsCache[bondKey] : null;
   const isSpread = bondKey === "credit_spread";
+  const raw = (bondsCache && bondsCache[bondKey]) || null;
+  const data = isSpread && raw && typeof raw.change_bp === "number" ? invertSpread(raw) : raw;
   const hasValue = Boolean(data) && typeof data.value === "number";
   const bp = data && typeof data.change_bp === "number" ? data.change_bp : null;
-  // Άνοιγμα του credit spread = risk-off, άρα κόκκινο.
-  const aboveColor = isSpread ? DOWN_COLOR : UP_COLOR;
-  const belowColor = isSpread ? UP_COLOR : DOWN_COLOR;
-  const color = bp === null || bp === 0 ? UP_COLOR : bp > 0 ? aboveColor : belowColor;
+  const color = bp !== null && bp < 0 ? DOWN_COLOR : UP_COLOR;
   const { range, points } = pickBondSeries(data);
   const rangeNote = points.length && range !== currentRange ? ` · chart ${range === "12M" ? "1Y" : range}` : "";
-  const note = isSpread ? "↑ = περισσότερο ρίσκο" : data && data.note;
   const chart = points.length >= 2
-    ? buildYieldChart(points, range, bondReference(data, range, points, isSpread), aboveColor, belowColor, bondKey)
+    ? buildYieldChart(points, range, bondReference(data, range, points, isSpread), bondKey)
     : `<div class="bond-empty">Αναμονή δεδομένων feed</div>`;
 
   wrap.innerHTML = `
@@ -273,7 +286,7 @@ function createBondCardWidget(bondKey) {
       ${isSpread ? "" : `<span class="bond-value">${hasValue ? `${data.value.toFixed(3)}%` : "—"}</span>`}
       <span style="color:${color}">${bp === null ? "" : `${bp >= 0 ? "+" : ""}${bp.toFixed(1)} bp`}</span>
     </div>
-    <div class="bond-asof">${data && data.as_of ? `as of ${formatAsOf(data.as_of)}${note ? ` · ${note}` : ""}${rangeNote}` : ""}</div>
+    <div class="bond-asof">${data && data.as_of ? `as of ${formatAsOf(data.as_of)}${data.note ? ` · ${data.note}` : ""}${rangeNote}` : ""}</div>
     <div class="bond-chart">${chart}</div>
   `;
   return wrap;
@@ -295,7 +308,7 @@ function resolveCardSource(item, isFutures) {
   if (item.type === "credit") {
     if (["1M", "3M", "12M"].includes(currentRange)) {
       // Επίσημο ICE BofA US HY OAS (ημερήσιο). Το widget δεν το υποστηρίζει στο 1M.
-      return { symbol: "FRED:BAMLH0A0HYM2", dateRange: currentRange === "12M" ? "12M" : "3M", tag: "HY OAS %" };
+      return { symbol: "FRED:BAMLH0A0HYM2", dateRange: currentRange === "12M" ? "12M" : "3M", tag: "Spread % · ↑ risk off", upIsBad: true };
     }
     return isCreditEstimateFresh()
       ? { bondKey: "credit_spread", tag: "HYG/IEI" }
@@ -313,7 +326,7 @@ function fillCard(card, source) {
   slot.innerHTML = "";
   slot.appendChild(source.bondKey
     ? createBondCardWidget(source.bondKey)
-    : createMiniChartWidget(source.symbol, source.dateRange));
+    : createMiniChartWidget(source.symbol, source.dateRange, source.upIsBad));
 }
 
 function refreshBondSlotsOnly() {
