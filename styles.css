@@ -492,6 +492,37 @@ body.edit-mode .tv-mini {
     grid-auto-rows: 250px;
   }
 
+  /* Δύο στενές κάρτες δίπλα δίπλα: μικρότερα γράμματα, για να μένει χώρος στο γράφημα. */
+  body:not(.size-l) .tv-mini {
+    zoom: 0.72;
+  }
+
+  body:not(.size-l) .bond-card {
+    padding: 9px 10px;
+  }
+
+  body:not(.size-l) .bond-source {
+    font-size: 12px;
+  }
+
+  body:not(.size-l) .bond-quote {
+    margin-top: 3px;
+    font-size: 12px;
+  }
+
+  body:not(.size-l) .bond-asof {
+    font-size: 9px;
+  }
+
+  body:not(.size-l) .bond-chart {
+    margin-top: 5px;
+  }
+
+  body:not(.size-l) .bond-axis {
+    margin-top: 3px;
+    font-size: 9px;
+  }
+
   .card-header {
     padding: 4px 7px;
   }
