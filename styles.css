@@ -688,6 +688,11 @@ body.edit-mode .tv-mini {
     display: none;
   }
 
+  body.edit-mode #reset-btn {
+    min-width: 58px;
+    padding-inline: 3px;
+  }
+
   /* Στο Edit τα κουμπιά χρειάζονται τον χώρο της ετικέτας. */
   body.edit-mode .card-tag,
   body.edit-mode .drag-handle {
