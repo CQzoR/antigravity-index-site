@@ -185,7 +185,27 @@ body.edit-mode .edit-btn,
 
 body.size-fit .cards-grid {
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  grid-auto-rows: minmax(210px, calc((100vh - 76px) / 3));
+}
+
+/* Fit σε μεγάλη οθόνη: οι 3 σειρές μοιράζονται ό,τι αφήνει η μπάρα, χωρίς scroll.
+   Κάτω από 650px οι κάρτες θα γίνονταν πολύ μικρές, οπότε εκεί επιστρέφει το scroll. */
+@media (min-width: 1101px) {
+  body.size-fit {
+    display: flex;
+    flex-direction: column;
+  }
+
+  body.size-fit:not(.is-fullscreen) {
+    height: max(100vh, 702px);
+    height: max(100dvh, 702px);
+  }
+
+  body.size-fit .cards-grid {
+    flex: 1;
+    min-height: 650px;
+    padding-top: 0;
+    grid-auto-rows: minmax(0, 1fr);
+  }
 }
 
 body.size-m .cards-grid {
