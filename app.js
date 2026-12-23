@@ -4,7 +4,7 @@ const DEFAULT_INSTRUMENTS = [
   { id: "dji", name: "Dow 30", cash: "FOREXCOM:DJI", cashTag: "DJI", futures: "OANDA:US30USD", futuresTag: "YM1!" },
   { id: "rut", name: "Russell 2000", cash: "OANDA:US2000USD", cashTag: "RUT", futures: "OANDA:US2000USD", futuresTag: "RTY1!" },
   { id: "us10y", name: "US 7–10Y Bonds", cash: "NASDAQ:IEF", cashTag: "IEF", futures: "NASDAQ:IEF", futuresTag: "IEF" },
-  { id: "eu10y", name: "EU 7–10Y Bonds", cash: "DUS:LYXD", cashTag: "LYXD", futures: "DUS:LYXD", futuresTag: "LYXD" },
+  { id: "eu10y", name: "EU 7–10Y Bonds", cash: "GETTEX:LYXD", cashTag: "LYXD", futures: "GETTEX:LYXD", futuresTag: "LYXD" },
   { id: "credit", name: "Credit", cash: "AMEX:HYG", cashTag: "HYG", futures: "AMEX:HYG", futuresTag: "HYG" },
   { id: "vix", name: "VIX", cash: "CAPITALCOM:VIX", cashTag: "VIX", futures: "CAPITALCOM:VIX", futuresTag: "VIX" },
   { id: "dxy", name: "DXY", cash: "CAPITALCOM:DXY", cashTag: "DXY", futures: "CAPITALCOM:DXY", futuresTag: "DXY" },
