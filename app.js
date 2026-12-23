@@ -257,7 +257,7 @@ function invertSpread(data) {
     ...data,
     label: "US HY credit (est.)",
     change_bp: negate(data.change_bp),
-    note: "↑ risk on · ↓ risk off",
+    note: "↑\u00a0risk\u00a0on · ↓\u00a0risk\u00a0off",
     series: Object.fromEntries(
       Object.entries(data.series || {}).map(([range, points]) => [range, points.map(([t, v]) => [t, negate(v)])])
     )
