@@ -13,7 +13,6 @@ const DEFAULT_INSTRUMENTS = [
   { id: "oil", name: "Crude Oil", cash: "TVC:USOIL", cashTag: "WTI", futures: "TVC:USOIL", futuresTag: "CL1!" }
 ];
 
-const STORAGE_MODE = "mp_mode";
 const STORAGE_SIZE = "mp_size";
 const STORAGE_RANGE = "mp_range";
 const STORAGE_ORDER = "mp_order";
@@ -23,7 +22,6 @@ const STORAGE_SYMBOLS = "mp_symbols";
 // Σύμβολο TradingView, με ή χωρίς χρηματιστήριο: AAPL, NASDAQ:AAPL, BRK.B
 const SYMBOL_PATTERN = /^([A-Z0-9_]+:)?[A-Z0-9._!&-]{1,30}$/;
 
-let currentMode = localStorage.getItem(STORAGE_MODE) || "auto";
 let currentSize = localStorage.getItem(STORAGE_SIZE) || "fit";
 let currentRange = localStorage.getItem(STORAGE_RANGE) || "1D";
 let isEditMode = localStorage.getItem(STORAGE_EDIT) === "1";
@@ -74,7 +72,8 @@ function findSymbols(text) {
     .map(([, entry]) => entry);
 }
 
-// Οι αλλαγές τίκερ μένουν στον browser όποιου τις κάνει: { cardId: { symbol, name } }
+// Οι αλλαγές μένουν στον browser όποιου τις κάνει: { cardId: { symbol, name } }.
+// Οι κάρτες που πρόσθεσε έχουν id "extra-…", οι αρχικές που έβγαλε έχουν { removed: true }.
 function loadCustomSymbols() {
   try {
     const saved = JSON.parse(localStorage.getItem(STORAGE_SYMBOLS) || "{}");
@@ -105,9 +104,22 @@ function applyCustomSymbol(item, custom) {
   };
 }
 
+function isExtraCard(id) {
+  return id.startsWith("extra-");
+}
+
 function getInstruments() {
   const custom = loadCustomSymbols();
-  return DEFAULT_INSTRUMENTS.map(item => applyCustomSymbol(item, custom[item.id]));
+  const extras = Object.keys(custom).filter(isExtraCard).map(id => applyCustomSymbol({ id }, custom[id]));
+  return DEFAULT_INSTRUMENTS
+    .filter(item => !(custom[item.id] && custom[item.id].removed))
+    .map(item => applyCustomSymbol(item, custom[item.id]))
+    .concat(extras.filter(item => item.cash));
+}
+
+function getRemovedInstruments() {
+  const custom = loadCustomSymbols();
+  return DEFAULT_INSTRUMENTS.filter(item => custom[item.id] && custom[item.id].removed);
 }
 
 function getOrderedInstruments() {
@@ -148,8 +160,6 @@ function isUSCashMarketOpen() {
 }
 
 function resolveIsFutures() {
-  if (currentMode === "cash") return false;
-  if (currentMode === "futures") return true;
   return !isUSCashMarketOpen();
 }
 
@@ -163,10 +173,10 @@ function updateHeaderClockAndBadge() {
 
   const isFutures = resolveIsFutures();
   if (isFutures) {
-    badgeEl.textContent = currentMode === "futures" ? "Futures Mode (Manual)" : "Futures Mode (Auto)";
+    badgeEl.textContent = "Futures Mode";
     badgeEl.className = "badge futures";
   } else {
-    badgeEl.textContent = currentMode === "cash" ? "US Market Cash (Manual)" : "US Market Open (Cash)";
+    badgeEl.textContent = "US Market Open (Cash)";
     badgeEl.className = "badge open";
   }
 
@@ -425,6 +435,8 @@ function showInstrument(card, item, isFutures = resolveIsFutures()) {
 function closeSymbolForm(card) {
   const form = card.querySelector(".symbol-form");
   if (form) form.remove();
+  // Νέα κάρτα που δεν πήρε τίκερ δεν μένει άδεια.
+  if (card.dataset.unsaved) card.remove();
   syncCardDragState();
 }
 
@@ -445,7 +457,7 @@ function toggleSymbolForm(card) {
     <div class="symbol-form-error" role="alert"></div>
     <div class="symbol-form-actions">
       <button type="submit" class="primary">OK</button>
-      <button type="button" data-act="reset">Αρχικό</button>
+      ${isExtraCard(id) ? "" : `<button type="button" data-act="reset">Αρχικό</button>`}
       <button type="button" data-act="cancel">Άκυρο</button>
     </div>
   `;
@@ -454,27 +466,41 @@ function toggleSymbolForm(card) {
 
   const apply = (custom) => {
     saveCustomSymbol(id, custom);
+    delete card.dataset.unsaved;
     closeSymbolForm(card);
     showInstrument(card, getInstruments().find(i => i.id === id));
   };
 
   const matches = form.querySelector(".symbol-matches");
+  const createOption = (name, code, onPick) => {
+    const option = document.createElement("button");
+    const small = document.createElement("small");
+    option.type = "button";
+    option.textContent = name;
+    small.textContent = code;
+    option.appendChild(small);
+    option.addEventListener("click", onPick);
+    return option;
+  };
+  const showMatches = () => {
+    const text = form.elements.symbol.value;
+    // Σε νέα κάρτα, πριν γράψει κάτι, προτείνονται όσες αρχικές έχει βγάλει.
+    const options = card.dataset.unsaved && !text
+      ? getRemovedInstruments().map(item => createOption(item.name, "επαναφορά", () => {
+        saveCustomSymbol(item.id, null);
+        renderCards();
+      }))
+      : findSymbols(text).slice(0, 8).map(([symbol, name]) =>
+        createOption(name, symbol.split(":")[1], () => apply({ symbol, name })));
+    matches.replaceChildren(...options);
+  };
   form.elements.symbol.addEventListener("input", () => {
     // Το παλιό όνομα δεν ταιριάζει στο νέο τίκερ.
     if (form.elements.label.value === current.name) form.elements.label.value = "";
     form.querySelector(".symbol-form-error").textContent = "";
-    matches.replaceChildren(...findSymbols(form.elements.symbol.value).slice(0, 8).map(([symbol, name]) => {
-      const option = document.createElement("button");
-      const code = document.createElement("small");
-      option.type = "button";
-      option.textContent = name;
-      code.textContent = symbol.split(":")[1];
-      option.title = symbol;
-      option.appendChild(code);
-      option.addEventListener("click", () => apply({ symbol, name }));
-      return option;
-    }));
+    showMatches();
   });
+  if (card.dataset.unsaved) showMatches();
 
   form.addEventListener("submit", (e) => {
     e.preventDefault();
@@ -492,7 +518,8 @@ function toggleSymbolForm(card) {
     }
     apply({ symbol, name: form.elements.label.value.trim() });
   });
-  form.querySelector('[data-act="reset"]').addEventListener("click", () => apply(null));
+  const resetBtn = form.querySelector('[data-act="reset"]');
+  if (resetBtn) resetBtn.addEventListener("click", () => apply(null));
   form.querySelector('[data-act="cancel"]').addEventListener("click", () => closeSymbolForm(card));
   form.addEventListener("keydown", (e) => {
     if (e.key === "Escape") closeSymbolForm(card);
@@ -561,60 +588,80 @@ function syncCardDragState() {
   });
 }
 
-function renderCards() {
-  const grid = document.getElementById("grid");
-  grid.innerHTML = "";
-  const isFutures = resolveIsFutures();
-  const list = getOrderedInstruments();
-  const touch = isTouchDevice();
+function createCard(item, isFutures) {
+  const card = document.createElement("section");
+  card.className = "card";
+  card.dataset.id = item.id;
 
-  list.forEach(item => {
-    const card = document.createElement("section");
-    card.className = "card";
-    card.dataset.id = item.id;
-    card.draggable = isEditMode && !touch;
-
-    card.innerHTML = `
-      <div class="card-header">
-        <div class="card-title-wrap">
-          <span class="card-title"></span>
-          <button type="button" class="move-btn edit-symbol" title="Αλλαγή τίκερ" aria-label="Αλλαγή τίκερ">✎</button>
-          <span class="card-tag"></span>
-        </div>
-        <div class="edit-move-btns">
-          <button type="button" class="move-btn move-prev" title="Ανταλλαγή με προηγούμενη">←</button>
-          <button type="button" class="move-btn move-next" title="Ανταλλαγή με επόμενη">→</button>
-          <span class="drag-handle" aria-hidden="true">⋮⋮</span>
-        </div>
+  card.innerHTML = `
+    <div class="card-header">
+      <div class="card-title-wrap">
+        <span class="card-title"></span>
+        <button type="button" class="move-btn edit-symbol" title="Αλλαγή τίκερ" aria-label="Αλλαγή τίκερ">✎</button>
+        <span class="card-tag"></span>
       </div>
-      <div class="widget-slot"></div>
-    `;
+      <div class="edit-move-btns">
+        <button type="button" class="move-btn move-prev" title="Ανταλλαγή με προηγούμενη">←</button>
+        <button type="button" class="move-btn move-next" title="Ανταλλαγή με επόμενη">→</button>
+        <button type="button" class="move-btn remove-card" title="Αφαίρεση κάρτας">✕</button>
+        <span class="drag-handle" aria-hidden="true">⋮⋮</span>
+      </div>
+    </div>
+    <div class="widget-slot"></div>
+  `;
 
-    card.querySelector(".move-prev").addEventListener("click", (e) => {
-      e.stopPropagation();
-      shiftCard(item.id, -1);
-    });
-
-    card.querySelector(".move-next").addEventListener("click", (e) => {
-      e.stopPropagation();
-      shiftCard(item.id, 1);
-    });
-
-    // Στο Edit ανοίγει και με πάτημα πάνω στο όνομα, όχι μόνο στο μολύβι.
-    card.querySelector(".card-title-wrap").addEventListener("click", (e) => {
-      if (!isEditMode) return;
-      e.stopPropagation();
-      toggleSymbolForm(card);
-    });
-
-    showInstrument(card, item, isFutures);
-
-    attachDesktopDragEvents(card);
-    attachHeaderPointerDrag(card);
-    grid.appendChild(card);
+  card.querySelector(".move-prev").addEventListener("click", (e) => {
+    e.stopPropagation();
+    shiftCard(item.id, -1);
   });
 
+  card.querySelector(".move-next").addEventListener("click", (e) => {
+    e.stopPropagation();
+    shiftCard(item.id, 1);
+  });
+
+  // Στο Edit ανοίγει και με πάτημα πάνω στο όνομα, όχι μόνο στο μολύβι.
+  card.querySelector(".card-title-wrap").addEventListener("click", (e) => {
+    if (!isEditMode) return;
+    e.stopPropagation();
+    toggleSymbolForm(card);
+  });
+
+  confirmByClick(card.querySelector(".remove-card"), () => removeCard(card));
+
+  if (item.type || item.cash) showInstrument(card, item, isFutures);
+  else card.querySelector(".card-title").textContent = item.name;
+
+  attachDesktopDragEvents(card);
+  attachHeaderPointerDrag(card);
+  return card;
+}
+
+function renderCards() {
+  const grid = document.getElementById("grid");
+  const isFutures = resolveIsFutures();
+  stopAsking();
+  grid.replaceChildren(...getOrderedInstruments().map(item => createCard(item, isFutures)));
   syncCardDragState();
+}
+
+function addCard() {
+  const grid = document.getElementById("grid");
+  let card = grid.querySelector(".card[data-unsaved]");
+  if (!card) {
+    card = createCard({ id: `extra-${Date.now()}`, name: "Νέα κάρτα" }, false);
+    card.dataset.unsaved = "1";
+    grid.appendChild(card);
+    toggleSymbolForm(card);
+  }
+  card.scrollIntoView({ block: "center" });
+  card.querySelector("[name=symbol]").focus({ preventScroll: true });
+}
+
+function removeCard(card) {
+  const id = card.dataset.id;
+  saveCustomSymbol(id, isExtraCard(id) ? null : { removed: true });
+  card.remove();
 }
 
 function attachDesktopDragEvents(card) {
@@ -772,43 +819,47 @@ function applyEditModeClass() {
     btn.setAttribute("aria-pressed", String(isEditMode));
     btn.textContent = isEditMode ? "Done" : "Edit";
   }
-  setResetAsking(false);
-  if (!isEditMode) document.querySelectorAll(".symbol-form").forEach(form => form.remove());
+  stopAsking();
+  if (!isEditMode) document.querySelectorAll(".symbol-form").forEach(form => closeSymbolForm(form.closest(".card")));
   syncCardDragState();
 }
 
-// Το πρώτο πάτημα ρωτάει, το δεύτερο επαναφέρει τα τίκερ και τη σειρά των καρτών.
-let resetAskTimer = null;
+// Το πρώτο πάτημα ρωτάει «Σίγουρα;», το δεύτερο κάνει την ενέργεια.
+let askingBtn = null;
+let askingTimer = null;
 
-function setResetAsking(asking) {
-  const btn = document.getElementById("reset-btn");
-  clearTimeout(resetAskTimer);
-  btn.classList.toggle("asking", asking);
-  btn.textContent = asking ? "Σίγουρα;" : "Reset";
-  if (asking) resetAskTimer = setTimeout(() => setResetAsking(false), 4000);
+function stopAsking() {
+  clearTimeout(askingTimer);
+  if (!askingBtn) return;
+  askingBtn.classList.remove("asking");
+  askingBtn.textContent = askingBtn.dataset.label;
+  askingBtn = null;
 }
 
-function handleResetClick() {
-  const asking = document.getElementById("reset-btn").classList.contains("asking");
-  setResetAsking(!asking);
-  if (!asking) return;
+function confirmByClick(btn, action) {
+  btn.dataset.label = btn.textContent;
+  btn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const sure = askingBtn === btn;
+    stopAsking();
+    if (sure) {
+      action();
+      return;
+    }
+    askingBtn = btn;
+    btn.classList.add("asking");
+    btn.textContent = "Σίγουρα;";
+    askingTimer = setTimeout(stopAsking, 4000);
+  });
+}
+
+function resetCards() {
   localStorage.removeItem(STORAGE_SYMBOLS);
   localStorage.removeItem(STORAGE_ORDER);
   renderCards();
 }
 
 function initControls() {
-  document.querySelectorAll("[data-mode]").forEach(btn => {
-    btn.classList.toggle("active", btn.dataset.mode === currentMode);
-    btn.addEventListener("click", () => {
-      currentMode = btn.dataset.mode;
-      localStorage.setItem(STORAGE_MODE, currentMode);
-      document.querySelectorAll("[data-mode]").forEach(b => b.classList.toggle("active", b === btn));
-      updateHeaderClockAndBadge();
-      renderCards();
-    });
-  });
-
   applySizeClass();
   document.querySelectorAll("[data-size]").forEach(btn => {
     btn.classList.toggle("active", btn.dataset.size === currentSize);
@@ -842,7 +893,8 @@ function initControls() {
     });
   }
 
-  document.getElementById("reset-btn").addEventListener("click", handleResetClick);
+  document.getElementById("add-btn").addEventListener("click", addCard);
+  confirmByClick(document.getElementById("reset-btn"), resetCards);
 
   const fsBtn = document.getElementById("fullscreen-btn");
   if (fsBtn) {

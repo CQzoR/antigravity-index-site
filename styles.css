@@ -174,17 +174,28 @@ body.edit-mode .edit-btn,
   color: #93c5fd;
 }
 
+body:not(.edit-mode) #add-btn,
 body:not(.edit-mode) #reset-btn {
   display: none;
 }
 
 body.edit-mode #reset-btn {
   min-width: 68px;
+}
+
+body.edit-mode #add-btn,
+body.edit-mode #reset-btn {
   background: var(--panel);
   border-color: var(--border);
   color: var(--text);
 }
 
+/* Όσο ρωτάει «Σίγουρα;», το ✕ παίρνει και τη θέση των βελών. */
+.edit-move-btns:has(.asking) > :not(.asking) {
+  display: none;
+}
+
+.move-btn.asking,
 body.edit-mode #reset-btn.asking {
   background: rgba(247, 82, 95, 0.18);
   border-color: #f7525f;
@@ -204,8 +215,8 @@ body.size-fit .cards-grid {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
-/* Fit σε μεγάλη οθόνη: οι 3 σειρές μοιράζονται ό,τι αφήνει η μπάρα, χωρίς scroll.
-   Κάτω από 650px οι κάρτες θα γίνονταν πολύ μικρές, οπότε εκεί επιστρέφει το scroll. */
+/* Fit σε μεγάλη οθόνη: οι σειρές μοιράζονται ό,τι αφήνει η μπάρα, χωρίς scroll.
+   Κάτω από 200px η κάρτα θα ήταν πολύ μικρή, οπότε εκεί κάνει scroll μόνο το πλέγμα. */
 @media (min-width: 1101px) {
   body.size-fit {
     display: flex;
@@ -213,15 +224,17 @@ body.size-fit .cards-grid {
   }
 
   body.size-fit:not(.is-fullscreen) {
-    height: max(100vh, 702px);
-    height: max(100dvh, 702px);
+    height: 100vh;
+    height: 100dvh;
+    min-height: 0;
   }
 
   body.size-fit .cards-grid {
     flex: 1;
-    min-height: 650px;
+    min-height: 0;
+    overflow-y: auto;
     padding-top: 0;
-    grid-auto-rows: minmax(0, 1fr);
+    grid-auto-rows: minmax(200px, 1fr);
   }
 }
 
@@ -683,9 +696,10 @@ body.edit-mode .tv-mini {
     padding: 1px 4px;
   }
 
-  /* Στο Edit το Reset παίρνει τη θέση του διαστήματος, για να μη βγαίνει εκτός οθόνης. */
-  body.edit-mode .range-select {
-    display: none;
+  /* Τα κουμπιά του Edit δεξιά, ώστε το Done να βγαίνει εκεί που ήταν το Edit. */
+  body.edit-mode #add-btn,
+  body:not(.edit-mode) #edit-mode-btn {
+    margin-left: auto;
   }
 
   body.edit-mode #reset-btn {
@@ -695,8 +709,14 @@ body.edit-mode .tv-mini {
 
   /* Στο Edit τα κουμπιά χρειάζονται τον χώρο της ετικέτας. */
   body.edit-mode .card-tag,
-  body.edit-mode .drag-handle {
+  body.edit-mode .drag-handle,
+  body.edit-mode .edit-symbol {
     display: none;
+  }
+
+  body.edit-mode .card-title {
+    text-decoration: underline dotted;
+    text-underline-offset: 3px;
   }
 
   .symbol-form {
