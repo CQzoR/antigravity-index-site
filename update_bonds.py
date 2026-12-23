@@ -1,15 +1,16 @@
 import csv
+import http.client
 import io
 import json
-import urllib.error
+import time
 import urllib.request
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import yfinance as yf
 
 ECB_URL = (
     "https://data-api.ecb.europa.eu/service/data/YC/"
-    "B.U2.EUR.4F.G_N_A.SV_C_YM.SR_10Y?lastNObservations=30&format=csvdata"
+    "B.U2.EUR.4F.G_N_A.SV_C_YM.SR_10Y?lastNObservations=260&format=csvdata"
 )
 
 
@@ -24,39 +25,49 @@ def _extract_close(df):
     return None if close.empty else close
 
 
-def fetch_yf_series(ticker: str, period: str = "5d", interval: str = "15m"):
-    df = yf.download(ticker, period=period, interval=interval, progress=False, auto_adjust=False)
-    close = _extract_close(df)
-    if close is None:
+def _to_points(close):
+    """pandas Series -> [[epoch_sec, value], ...]"""
+    return [[int(ts.timestamp()), round(float(v), 4)] for ts, v in close.items()]
+
+
+def _daily_ranges(points):
+    """Κόβει ημερήσιες τιμές στα timeframes του dropdown."""
+    last = points[-1][0]
+    return {
+        name: [p for p in points if p[0] >= last - days * 86400]
+        for name, days in (("1M", 31), ("3M", 92), ("12M", 366))
+    }
+
+
+def fetch_us10y(ticker: str = "^TNX"):
+    intraday = _extract_close(
+        yf.download(ticker, period="5d", interval="5m", progress=False, auto_adjust=False)
+    )
+    daily = _extract_close(
+        yf.download(ticker, period="1y", interval="1d", progress=False, auto_adjust=False)
+    )
+    if intraday is None or daily is None:
         return None
 
-    last_date = close.index[-1].date()
-    day_series = close[close.index.date == last_date]
-    if len(day_series) < 2:
-        day_series = close.tail(30)
-
-    points = [round(float(x), 4) for x in day_series.tolist()]
-    current_val = float(points[-1])
-
-    prev_close = None
-    daily_df = yf.download(ticker, period="5d", interval="1d", progress=False, auto_adjust=False)
-    d_close = _extract_close(daily_df)
-    if d_close is not None and len(d_close) >= 2:
-        prev_close = float(d_close.iloc[-2])
-
-    if prev_close is None or prev_close == 0:
-        prev_close = float(points[0])
-
-    change = current_val - prev_close
-    change_pct = (change / prev_close * 100.0) if prev_close else 0.0
+    last_ts = intraday.index[-1]
+    today = intraday[intraday.index.date == last_ts.date()]
+    current = float(intraday.iloc[-1])
+    # Προηγούμενο κλείσιμο = τελευταία ημερήσια τιμή ΠΡΙΝ από την τρέχουσα συνεδρίαση.
+    before = daily[daily.index.date < last_ts.date()]
+    prev = float(before.iloc[-1]) if len(before) else float(today.iloc[0])
+    daily_points = _to_points(before) + [[int(last_ts.timestamp()), round(current, 4)]]
 
     return {
-        "ticker": ticker,
-        "timeframe": "1D",
-        "value": round(current_val, 4),
-        "change": round(change, 4),
-        "change_pct": round(change_pct, 2),
-        "points": points[-40:],
+        "label": "US Treasury 10Y",
+        "source": "CBOE ^TNX (Yahoo)",
+        "value": round(current, 4),
+        "change_bp": round((current - prev) * 100, 1),
+        "as_of": last_ts.tz_convert("UTC").strftime("%Y-%m-%d %H:%M UTC"),
+        "series": {
+            "1D": _to_points(today),
+            "5D": _to_points(intraday.iloc[::3]),
+            **_daily_ranges(daily_points),
+        },
     }
 
 
@@ -96,100 +107,64 @@ def fetch_credit_spread():
 def fetch_ecb_eu10y():
     req = urllib.request.Request(
         ECB_URL,
-        headers={
-            "Accept": "text/csv,application/csv,*/*",
-            "User-Agent": "MarketPulseBot/1.0 (+https://github.com/)",
-        },
+        headers={"Accept": "text/csv", "User-Agent": "MarketPulseBot/1.0"},
     )
-    try:
-        with urllib.request.urlopen(req, timeout=20) as resp:
-            raw = resp.read().decode("utf-8", errors="replace")
-    except (urllib.error.URLError, TimeoutError, Exception) as exc:
-        print(f"[ECB] fetch failed: {type(exc).__name__}: {exc}")
-        return {
-            "ticker": "ECB 10Y (AAA)",
-            "timeframe": "1D",
-            "value": None,
-            "change": 0.0,
-            "change_pct": 0.0,
-            "points": [],
-            "note": f"ECB fetch failed: {type(exc).__name__}",
-        }
-
-    reader = csv.DictReader(io.StringIO(raw))
-    rows = []
-    for row in reader:
-        period = (row.get("TIME_PERIOD") or "").strip()
-        obs_raw = (row.get("OBS_VALUE") or "").strip()
-        if not period or not obs_raw:
-            continue
+    # Το ECB API πέφτει συχνά σε timeout/5xx, οπότε δοκιμάζουμε μέχρι 4 φορές.
+    raw = None
+    for attempt in range(1, 5):
         try:
-            val = float(obs_raw)
-        except ValueError:
+            with urllib.request.urlopen(req, timeout=12) as resp:
+                raw = resp.read().decode("utf-8", errors="replace")
+            break
+        except (OSError, http.client.HTTPException) as exc:
+            print(f"[ECB] attempt {attempt} failed: {type(exc).__name__}: {exc}")
+            time.sleep(2)
+    if raw is None:
+        return None
+
+    points = []
+    for row in csv.DictReader(io.StringIO(raw)):
+        try:
+            day = datetime.strptime(row["TIME_PERIOD"].strip(), "%Y-%m-%d")
+            value = float(row["OBS_VALUE"])
+        except (KeyError, ValueError):
             continue
-        rows.append((period, val))
+        noon = day.replace(tzinfo=timezone.utc) + timedelta(hours=12)
+        points.append([int(noon.timestamp()), round(value, 4)])
+    points.sort()
+    print(f"[ECB] rows={len(points)}, last={points[-1] if points else None}")
+    if len(points) < 2:
+        return None
 
-    rows.sort(key=lambda x: x[0])
-    print(f"[ECB] rows={len(rows)}, last={rows[-1] if rows else None}")
-
-    if not rows:
-        return {
-            "ticker": "ECB 10Y (AAA)",
-            "timeframe": "1D",
-            "value": None,
-            "change": 0.0,
-            "change_pct": 0.0,
-            "points": [],
-            "note": "ECB CSV returned no observations",
-        }
-
-    points = [round(v, 4) for _, v in rows[-30:]]
-    current_val = float(rows[-1][1])
-    prev_val = float(rows[-2][1]) if len(rows) >= 2 else current_val
-    change = current_val - prev_val
-    change_pct = (change / prev_val * 100.0) if prev_val else 0.0
-
+    last_ts, current = points[-1]
     return {
-        "ticker": "ECB 10Y (AAA)",
-        "timeframe": "1D",
-        "value": round(current_val, 3),
-        "change": round(change, 3),
-        "change_pct": round(change_pct, 2),
-        "points": points,
-        "as_of": rows[-1][0],
+        "label": "Euro area AAA 10Y",
+        "source": "ECB yield curve (daily)",
+        "value": current,
+        "change_bp": round((current - points[-2][1]) * 100, 1),
+        "as_of": datetime.fromtimestamp(last_ts, timezone.utc).strftime("%Y-%m-%d"),
+        "series": _daily_ranges(points),
     }
 
 
 def main():
-    us10y = fetch_yf_series("^TNX")
-    credit = fetch_credit_spread()
-    eu10y = fetch_ecb_eu10y()
+    try:
+        with open("bonds.json", encoding="utf-8") as f:
+            previous = json.load(f)
+    except (OSError, ValueError):
+        previous = {}
 
-    payload = {
-        "updated_at": datetime.now(timezone.utc).isoformat(),
-        "us10y": us10y
-        or {
-            "ticker": "^TNX",
-            "timeframe": "1D",
-            "value": None,
-            "change": 0.0,
-            "change_pct": 0.0,
-            "points": [],
-        },
-        "eu10y": eu10y,
-        "credit_spread": credit
-        or {
-            "ticker": "HYG / IEI",
-            "timeframe": "1D",
-            "value": None,
-            "change": 0.0,
-            "change_pct": 0.0,
-            "points": [],
-        },
-    }
+    payload = {"updated_at": datetime.now(timezone.utc).isoformat()}
+    for key, fetch in (
+        ("us10y", fetch_us10y),
+        ("eu10y", fetch_ecb_eu10y),
+        ("credit_spread", fetch_credit_spread),
+    ):
+        # Σε αποτυχία πηγής κρατάμε την τελευταία καλή τιμή· το as_of δείχνει την ηλικία της.
+        payload[key] = fetch() or previous.get(key)
 
     with open("bonds.json", "w", encoding="utf-8") as f:
-        json.dump(payload, f, indent=2)
+        json.dump(payload, f, separators=(",", ":"))
 
 
 if __name__ == "__main__":

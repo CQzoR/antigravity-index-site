@@ -318,6 +318,55 @@ body.edit-mode .widget-slot::after {
   pointer-events: none;
 }
 
+.bond-card {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: 14px;
+}
+
+.bond-source {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.bond-quote {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-top: 6px;
+  font-size: 15px;
+}
+
+.bond-asof,
+.bond-empty {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.bond-chart {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  margin-top: 8px;
+}
+
+.bond-svg {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  display: block;
+}
+
+.bond-axis {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 6px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
 .tradingview-widget-container {
   width: 100%;
   height: 100%;

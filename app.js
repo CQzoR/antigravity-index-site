@@ -3,8 +3,8 @@ const DEFAULT_INSTRUMENTS = [
   { id: "ndx", name: "Nasdaq 100", cash: "FOREXCOM:NSXUSD", cashTag: "NDX", futures: "OANDA:NAS100USD", futuresTag: "NQ1!" },
   { id: "dji", name: "Dow 30", cash: "FOREXCOM:DJI", cashTag: "DJI", futures: "OANDA:US30USD", futuresTag: "YM1!" },
   { id: "rut", name: "Russell 2000", cash: "OANDA:US2000USD", cashTag: "RUT", futures: "OANDA:US2000USD", futuresTag: "RTY1!" },
-  { id: "us10y", name: "US 7–10Y Bonds", cash: "NASDAQ:IEF", cashTag: "IEF", futures: "NASDAQ:IEF", futuresTag: "IEF" },
-  { id: "eu10y", name: "EU 7–10Y Bonds", cash: "EURONEXT:EM710", cashTag: "EM710", futures: "EURONEXT:EM710", futuresTag: "EM710" },
+  { id: "us10y", name: "US 10Y Yield", type: "bond-json", bondKey: "us10y", cashTag: "US10Y", futuresTag: "US10Y" },
+  { id: "eu10y", name: "EU 10Y Yield", type: "bond-json", bondKey: "eu10y", cashTag: "EU10Y", futuresTag: "EU10Y" },
   { id: "credit", name: "Credit", cash: "AMEX:HYG", cashTag: "HYG", futures: "AMEX:HYG", futuresTag: "HYG" },
   { id: "vix", name: "VIX", cash: "CAPITALCOM:VIX", cashTag: "VIX", futures: "CAPITALCOM:VIX", futuresTag: "VIX" },
   { id: "dxy", name: "DXY", cash: "CAPITALCOM:DXY", cashTag: "DXY", futures: "CAPITALCOM:DXY", futuresTag: "DXY" },
@@ -139,59 +139,76 @@ async function loadBondsData() {
   }
 }
 
-function buildSparklineSvg(points, isPositive) {
-  if (!Array.isArray(points) || points.length < 2) {
-    return `<div style="display:flex;align-items:center;justify-content:center;height:100%;color:#94a3b8;font-size:12px;">Αναμονή δεδομένων feed</div>`;
+// Επιλέγει τη σειρά του ενεργού timeframe. Αν δεν υπάρχει (π.χ. η ECB δίνει
+// μόνο ημερήσιες τιμές, άρα όχι 1D), πέφτει στην αμέσως μεγαλύτερη διαθέσιμη.
+function pickBondSeries(data) {
+  const series = (data && data.series) || {};
+  const order = ["1D", "5D", "1M", "3M", "12M"];
+  const start = Math.max(order.indexOf(currentRange), 0);
+  const range = order.slice(start).find(r => Array.isArray(series[r]) && series[r].length >= 2);
+  return range ? { range, points: series[range] } : { range: currentRange, points: [] };
+}
+
+function formatBondTime(epochSec, range) {
+  const d = new Date(epochSec * 1000);
+  return range === "1D"
+    ? d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })
+    : d.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+}
+
+function buildYieldChart(points, range, color, gradientId) {
+  if (points.length < 2) {
+    return `<div class="bond-empty">Αναμονή δεδομένων feed</div>`;
   }
-  const min = Math.min(...points);
-  const max = Math.max(...points);
-  const span = max - min || 1;
+  const values = points.map(p => p[1]);
+  const min = Math.min(...values);
+  const span = Math.max(...values) - min || 1;
   const w = 300;
-  const h = 90;
-
-  const coords = points.map((v, idx) => {
-    const x = (idx / (points.length - 1)) * w;
-    const y = h - ((v - min) / span) * (h - 14) - 7;
+  const h = 100;
+  const coords = values.map((v, i) => {
+    const x = (i / (values.length - 1)) * w;
+    const y = h - 4 - ((v - min) / span) * (h - 8);
     return `${x.toFixed(1)},${y.toFixed(1)}`;
-  });
+  }).join(" ");
+  const labels = [0, 0.5, 1]
+    .map(f => points[Math.round(f * (points.length - 1))][0])
+    .map(t => `<span>${formatBondTime(t, range)}</span>`)
+    .join("");
 
-  const stroke = isPositive ? "#10b981" : "#ef4444";
   return `
-    <svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" style="width:100%;height:100%;display:block;">
-      <polyline fill="none" stroke="${stroke}" stroke-width="2.5" points="${coords.join(" ")}" />
+    <svg class="bond-svg" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">
+      <defs>
+        <linearGradient id="${gradientId}" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="${color}" stop-opacity="0.28" />
+          <stop offset="1" stop-color="${color}" stop-opacity="0" />
+        </linearGradient>
+      </defs>
+      <polygon fill="url(#${gradientId})" points="0,${h} ${coords} ${w},${h}" />
+      <polyline fill="none" stroke="${color}" stroke-width="2" vector-effect="non-scaling-stroke" points="${coords}" />
     </svg>
+    <div class="bond-axis">${labels}</div>
   `;
 }
 
 function createBondCardWidget(bondKey) {
   const wrap = document.createElement("div");
-  wrap.style.cssText = "display:flex;flex-direction:column;justify-content:space-between;height:100%;padding:10px 12px;gap:8px;";
+  wrap.className = "bond-card";
 
   const data = bondsCache && bondsCache[bondKey] ? bondsCache[bondKey] : null;
-  const isRatio = bondKey === "credit_spread";
-  const val = data && typeof data.value === "number"
-    ? (isRatio ? data.value.toFixed(4) : `${data.value.toFixed(2)}%`)
-    : "—";
-  const pct = data && typeof data.change_pct === "number" ? data.change_pct : 0;
-  const isPos = pct >= 0;
-  const pctText = data && typeof data.value === "number" ? `${isPos ? "+" : ""}${pct.toFixed(2)}%` : "Pending";
-  const color = isPos ? "#10b981" : "#ef4444";
-  let subLabel = data && data.ticker ? data.ticker : "yfinance";
-  if (bondKey === "eu10y" && data && data.as_of) {
-    subLabel = `${subLabel} · ${data.as_of}`;
-  }
+  const hasValue = Boolean(data) && typeof data.value === "number";
+  const bp = hasValue && typeof data.change_bp === "number" ? data.change_bp : null;
+  const color = bp !== null && bp < 0 ? "#f7525f" : "#22ab94";
+  const { range, points } = pickBondSeries(data);
+  const rangeNote = points.length && range !== currentRange ? ` · chart ${range === "12M" ? "1Y" : range}` : "";
 
   wrap.innerHTML = `
-    <div style="display:flex;align-items:baseline;justify-content:space-between;gap:8px;">
-      <div>
-        <div style="font-size:20px;font-weight:700;color:#e2e8f0;">${val}</div>
-        <div style="font-size:11px;color:#94a3b8;">${subLabel}</div>
-      </div>
-      <div style="font-size:13px;font-weight:600;color:${color};">${pctText}</div>
+    <div class="bond-source">${data ? data.label || data.ticker : "—"}</div>
+    <div class="bond-quote">
+      <span class="bond-value">${hasValue ? `${data.value.toFixed(3)}%` : "—"}</span>
+      <span style="color:${color}">${bp === null ? "" : `${bp >= 0 ? "+" : ""}${bp.toFixed(1)} bp`}</span>
     </div>
-    <div style="flex:1;min-height:0;">
-      ${buildSparklineSvg(data ? data.points : [], isPos)}
-    </div>
+    <div class="bond-asof">${data && data.as_of ? `as of ${data.as_of}${rangeNote}` : ""}</div>
+    <div class="bond-chart">${buildYieldChart(points, range, color, `grad-${bondKey}`)}</div>
   `;
   return wrap;
 }
