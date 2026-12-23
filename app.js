@@ -18,6 +18,10 @@ const STORAGE_SIZE = "mp_size";
 const STORAGE_RANGE = "mp_range";
 const STORAGE_ORDER = "mp_order";
 const STORAGE_EDIT = "mp_edit";
+const STORAGE_SYMBOLS = "mp_symbols";
+
+// Σύμβολο TradingView, με ή χωρίς χρηματιστήριο: AAPL, NASDAQ:AAPL, BRK.B
+const SYMBOL_PATTERN = /^([A-Z0-9_]+:)?[A-Z0-9._!&-]{1,30}$/;
 
 let currentMode = localStorage.getItem(STORAGE_MODE) || "auto";
 let currentSize = localStorage.getItem(STORAGE_SIZE) || "fit";
@@ -35,17 +39,89 @@ function isTouchDevice() {
   return window.matchMedia("(hover: none) and (pointer: coarse)").matches;
 }
 
+// Καταλήξεις της Yahoo (CSH2.PA) → χρηματιστήριο στο TradingView (EURONEXT:CSH2).
+// Τα γερμανικά πάνε στο Tradegate, γιατί το Xetra δεν έχει γράφημα κάτω από 3M.
+const YAHOO_EXCHANGES = {
+  PA: "EURONEXT", AS: "EURONEXT", BR: "EURONEXT", LS: "EURONEXT", DE: "TRADEGATE", MI: "MIL", SW: "SIX",
+  MC: "BME", AT: "ATHEX", ST: "OMXSTO", CO: "OMXCOP", HE: "OMXHEX", VI: "VIE", L: "LSE"
+};
+
+function normalizeSymbol(text) {
+  const symbol = text.replace(/\s+/g, "").toUpperCase();
+  const [, ticker, suffix] = symbol.match(/^([A-Z0-9-]+)\.([A-Z]{1,2})$/) || [];
+  const exchange = suffix && YAHOO_EXCHANGES[suffix];
+  return exchange ? `${exchange}:${ticker.replace(/-/g, "_")}` : symbol;
+}
+
+function plainText(text) {
+  return text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().trim();
+}
+
+// Πρώτα όσα έχουν ακριβώς αυτό το τίκερ, μετά όσα αρχίζουν έτσι, μετά όσα το περιέχουν.
+function findSymbols(text) {
+  const query = plainText(text);
+  if (!query) return [];
+  const rank = ([symbol, name]) => {
+    const ticker = symbol.split(":")[1];
+    const title = plainText(name);
+    if (ticker === query) return 0;
+    if (ticker.startsWith(query) || title.startsWith(query)) return 1;
+    return title.includes(query) || symbol.includes(query) ? 2 : 3;
+  };
+  return SYMBOL_LIST.map(entry => [rank(entry), entry])
+    .filter(([r]) => r < 3)
+    .sort((a, b) => a[0] - b[0])
+    .map(([, entry]) => entry);
+}
+
+// Οι αλλαγές τίκερ μένουν στον browser όποιου τις κάνει: { cardId: { symbol, name } }
+function loadCustomSymbols() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORAGE_SYMBOLS) || "{}");
+    return saved && typeof saved === "object" ? saved : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveCustomSymbol(id, custom) {
+  const all = loadCustomSymbols();
+  if (custom) all[id] = custom;
+  else delete all[id];
+  localStorage.setItem(STORAGE_SYMBOLS, JSON.stringify(all));
+}
+
+function applyCustomSymbol(item, custom) {
+  if (!custom || !SYMBOL_PATTERN.test(custom.symbol)) return item;
+  const [ticker, exchange = ""] = custom.symbol.split(":").reverse();
+  const tag = custom.name ? ticker : exchange;
+  return {
+    id: item.id,
+    name: custom.name || ticker,
+    cash: custom.symbol,
+    cashTag: tag,
+    futures: custom.symbol,
+    futuresTag: tag
+  };
+}
+
+function getInstruments() {
+  const custom = loadCustomSymbols();
+  return DEFAULT_INSTRUMENTS.map(item => applyCustomSymbol(item, custom[item.id]));
+}
+
 function getOrderedInstruments() {
+  const instruments = getInstruments();
   try {
     const saved = JSON.parse(localStorage.getItem(STORAGE_ORDER) || "[]");
     if (Array.isArray(saved) && saved.length) {
-      const map = new Map(DEFAULT_INSTRUMENTS.map(i => [i.id, i]));
+      const map = new Map(instruments.map(i => [i.id, i]));
       const ordered = saved.map(id => map.get(id)).filter(Boolean);
-      const remaining = DEFAULT_INSTRUMENTS.filter(i => !saved.includes(i.id));
+      const remaining = instruments.filter(i => !saved.includes(i.id));
       return [...ordered, ...remaining];
     }
   } catch {}
-  return [...DEFAULT_INSTRUMENTS];
+  return instruments;
 }
 
 function getNYTimeParts() {
@@ -331,7 +407,7 @@ function fillCard(card, source) {
 
 function refreshBondSlotsOnly() {
   const isFutures = resolveIsFutures();
-  DEFAULT_INSTRUMENTS.filter(item => item.type).forEach(item => {
+  getInstruments().filter(item => item.type).forEach(item => {
     const card = document.querySelector(`.card[data-id="${item.id}"]`);
     if (!card) return;
     const source = resolveCardSource(item, isFutures);
@@ -339,6 +415,92 @@ function refreshBondSlotsOnly() {
     const unchanged = card.querySelector(".widget-slot").dataset.source === source.symbol;
     if (source.bondKey || !unchanged) fillCard(card, source);
   });
+}
+
+function showInstrument(card, item, isFutures = resolveIsFutures()) {
+  card.querySelector(".card-title").textContent = item.name;
+  fillCard(card, resolveCardSource(item, isFutures));
+}
+
+function closeSymbolForm(card) {
+  const form = card.querySelector(".symbol-form");
+  if (form) form.remove();
+  syncCardDragState();
+}
+
+function toggleSymbolForm(card) {
+  if (card.querySelector(".symbol-form")) {
+    closeSymbolForm(card);
+    return;
+  }
+  const id = card.dataset.id;
+  const current = loadCustomSymbols()[id] || {};
+  const form = document.createElement("form");
+  form.className = "symbol-form";
+  form.noValidate = true;
+  form.innerHTML = `
+    <input name="symbol" placeholder="Τίκερ, π.χ. AAPL" aria-label="Τίκερ" autocomplete="off" autocapitalize="characters" spellcheck="false" />
+    <div class="symbol-matches"></div>
+    <input name="label" placeholder="Όνομα (προαιρετικό)" aria-label="Όνομα" maxlength="24" autocomplete="off" />
+    <div class="symbol-form-error" role="alert"></div>
+    <div class="symbol-form-actions">
+      <button type="submit" class="primary">OK</button>
+      <button type="button" data-act="reset">Αρχικό</button>
+      <button type="button" data-act="cancel">Άκυρο</button>
+    </div>
+  `;
+  form.elements.symbol.value = current.symbol || "";
+  form.elements.label.value = current.name || "";
+
+  const apply = (custom) => {
+    saveCustomSymbol(id, custom);
+    closeSymbolForm(card);
+    showInstrument(card, getInstruments().find(i => i.id === id));
+  };
+
+  const matches = form.querySelector(".symbol-matches");
+  form.elements.symbol.addEventListener("input", () => {
+    // Το παλιό όνομα δεν ταιριάζει στο νέο τίκερ.
+    if (form.elements.label.value === current.name) form.elements.label.value = "";
+    form.querySelector(".symbol-form-error").textContent = "";
+    matches.replaceChildren(...findSymbols(form.elements.symbol.value).slice(0, 8).map(([symbol, name]) => {
+      const option = document.createElement("button");
+      const code = document.createElement("small");
+      option.type = "button";
+      option.textContent = name;
+      code.textContent = symbol.split(":")[1];
+      option.title = symbol;
+      option.appendChild(code);
+      option.addEventListener("click", () => apply({ symbol, name }));
+      return option;
+    }));
+  });
+
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const typed = form.elements.symbol.value.trim().toUpperCase();
+    const known = SYMBOL_LIST.filter(([listed]) => listed.split(":")[1] === typed);
+    if (known.length === 1) {
+      apply({ symbol: known[0][0], name: form.elements.label.value.trim() || known[0][1] });
+      return;
+    }
+    const symbol = normalizeSymbol(form.elements.symbol.value);
+    if (!SYMBOL_PATTERN.test(symbol)) {
+      form.querySelector(".symbol-form-error").textContent = "Γράψε π.χ. AAPL ή NASDAQ:AAPL";
+      form.elements.symbol.focus();
+      return;
+    }
+    apply({ symbol, name: form.elements.label.value.trim() });
+  });
+  form.querySelector('[data-act="reset"]').addEventListener("click", () => apply(null));
+  form.querySelector('[data-act="cancel"]').addEventListener("click", () => closeSymbolForm(card));
+  form.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") closeSymbolForm(card);
+  });
+
+  card.querySelector(".widget-slot").before(form);
+  syncCardDragState();
+  form.elements.symbol.focus();
 }
 
 function saveCurrentDomOrder() {
@@ -390,7 +552,7 @@ function syncCardDragState() {
   const touch = isTouchDevice();
   document.querySelectorAll(".card").forEach(card => {
     const header = card.querySelector(".card-header");
-    card.draggable = isEditMode && !touch;
+    card.draggable = isEditMode && !touch && !card.querySelector(".symbol-form");
     if (header) {
       header.title = isEditMode
         ? "Σύρε την κεφαλίδα ή χρησιμοποίησε τα βέλη για swap"
@@ -415,7 +577,8 @@ function renderCards() {
     card.innerHTML = `
       <div class="card-header">
         <div class="card-title-wrap">
-          <span class="card-title">${item.name}</span>
+          <span class="card-title"></span>
+          <button type="button" class="move-btn edit-symbol" title="Αλλαγή τίκερ" aria-label="Αλλαγή τίκερ">✎</button>
           <span class="card-tag"></span>
         </div>
         <div class="edit-move-btns">
@@ -437,7 +600,14 @@ function renderCards() {
       shiftCard(item.id, 1);
     });
 
-    fillCard(card, resolveCardSource(item, isFutures));
+    // Στο Edit ανοίγει και με πάτημα πάνω στο όνομα, όχι μόνο στο μολύβι.
+    card.querySelector(".card-title-wrap").addEventListener("click", (e) => {
+      if (!isEditMode) return;
+      e.stopPropagation();
+      toggleSymbolForm(card);
+    });
+
+    showInstrument(card, item, isFutures);
 
     attachDesktopDragEvents(card);
     attachHeaderPointerDrag(card);
@@ -602,6 +772,7 @@ function applyEditModeClass() {
     btn.setAttribute("aria-pressed", String(isEditMode));
     btn.textContent = isEditMode ? "Done" : "Edit";
   }
+  if (!isEditMode) document.querySelectorAll(".symbol-form").forEach(form => form.remove());
   syncCardDragState();
 }
 
