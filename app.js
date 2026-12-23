@@ -186,6 +186,16 @@ function formatBondTime(epochSec, range) {
     : d.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 }
 
+// Το feed γράφει "YYYY-MM-DD HH:MM UTC". Το δείχνουμε στην ώρα της συσκευής, όπως ο άξονας.
+function formatAsOf(asOf) {
+  const m = /^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}) UTC$/.exec(asOf);
+  if (!m) return asOf;
+  const d = new Date(`${m[1]}T${m[2]}:00Z`);
+  const day = d.toLocaleDateString("en-GB", { day: "2-digit", month: "2-digit" });
+  const time = d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+  return `${day} ${time}`;
+}
+
 const UP_COLOR = "#22ab94";
 const DOWN_COLOR = "#f7525f";
 
@@ -263,7 +273,7 @@ function createBondCardWidget(bondKey) {
       ${isSpread ? "" : `<span class="bond-value">${hasValue ? `${data.value.toFixed(3)}%` : "—"}</span>`}
       <span style="color:${color}">${bp === null ? "" : `${bp >= 0 ? "+" : ""}${bp.toFixed(1)} bp`}</span>
     </div>
-    <div class="bond-asof">${data && data.as_of ? `as of ${data.as_of}${note ? ` · ${note}` : ""}${rangeNote}` : ""}</div>
+    <div class="bond-asof">${data && data.as_of ? `as of ${formatAsOf(data.as_of)}${note ? ` · ${note}` : ""}${rangeNote}` : ""}</div>
     <div class="bond-chart">${chart}</div>
   `;
   return wrap;
