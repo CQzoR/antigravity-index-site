@@ -5,7 +5,7 @@ const DEFAULT_INSTRUMENTS = [
   { id: "rut", name: "Russell 2000", cash: "OANDA:US2000USD", cashTag: "RUT", futures: "OANDA:US2000USD", futuresTag: "RTY1!" },
   { id: "us10y", name: "US 10Y Yield", type: "bond-json", bondKey: "us10y", cashTag: "US10Y", futuresTag: "US10Y" },
   { id: "eu10y", name: "EU 10Y Yield", type: "bond-json", bondKey: "eu10y", cashTag: "EU10Y", futuresTag: "EU10Y" },
-  { id: "credit", name: "Credit", cash: "AMEX:HYG", cashTag: "HYG", futures: "AMEX:HYG", futuresTag: "HYG" },
+  { id: "credit", name: "Credit", type: "credit" },
   { id: "vix", name: "VIX", cash: "CAPITALCOM:VIX", cashTag: "VIX", futures: "CAPITALCOM:VIX", futuresTag: "VIX" },
   { id: "dxy", name: "DXY", cash: "CAPITALCOM:DXY", cashTag: "DXY", futures: "CAPITALCOM:DXY", futuresTag: "DXY" },
   { id: "btc", name: "Bitcoin USD", cash: "BINANCE:BTCUSDT", cashTag: "BTC", futures: "BINANCE:BTCUSDT", futuresTag: "BTC" },
@@ -100,7 +100,7 @@ function updateHeaderClockAndBadge() {
   lastResolvedIsFutures = isFutures;
 }
 
-function createMiniChartWidget(symbol) {
+function createMiniChartWidget(symbol, dateRange = currentRange) {
   const container = document.createElement("div");
   container.className = "tradingview-widget-container";
 
@@ -117,7 +117,7 @@ function createMiniChartWidget(symbol) {
     width: "100%",
     height: "100%",
     locale: "en",
-    dateRange: currentRange,
+    dateRange,
     colorTheme: "dark",
     isTransparent: true,
     autosize: true,
@@ -195,16 +195,19 @@ function createBondCardWidget(bondKey) {
   wrap.className = "bond-card";
 
   const data = bondsCache && bondsCache[bondKey] ? bondsCache[bondKey] : null;
+  const isSpread = bondKey === "credit_spread";
   const hasValue = Boolean(data) && typeof data.value === "number";
-  const bp = hasValue && typeof data.change_bp === "number" ? data.change_bp : null;
-  const color = bp !== null && bp < 0 ? "#f7525f" : "#22ab94";
+  const bp = data && typeof data.change_bp === "number" ? data.change_bp : null;
+  // Άνοιγμα του credit spread = risk-off, άρα κόκκινο.
+  const isRed = bp !== null && (isSpread ? bp > 0 : bp < 0);
+  const color = isRed ? "#f7525f" : "#22ab94";
   const { range, points } = pickBondSeries(data);
   const rangeNote = points.length && range !== currentRange ? ` · chart ${range === "12M" ? "1Y" : range}` : "";
 
   wrap.innerHTML = `
     <div class="bond-source">${data ? data.label || data.ticker : "—"}</div>
     <div class="bond-quote">
-      <span class="bond-value">${hasValue ? `${data.value.toFixed(3)}%` : "—"}</span>
+      ${isSpread ? "" : `<span class="bond-value">${hasValue ? `${data.value.toFixed(3)}%` : "—"}</span>`}
       <span style="color:${color}">${bp === null ? "" : `${bp >= 0 ? "+" : ""}${bp.toFixed(1)} bp`}</span>
     </div>
     <div class="bond-asof">${data && data.as_of ? `as of ${data.as_of}${rangeNote}` : ""}</div>
@@ -213,11 +216,52 @@ function createBondCardWidget(bondKey) {
   return wrap;
 }
 
+function isCreditEstimateFresh() {
+  const data = bondsCache && bondsCache.credit_spread;
+  const day = data && data.series && data.series["1D"];
+  if (!Array.isArray(day) || day.length < 2) return false;
+  const ageMin = (Date.now() / 1000 - day[day.length - 1][0]) / 60;
+  return ageMin < (isUSCashMarketOpen() ? 60 : 4 * 24 * 60);
+}
+
+// Τι δείχνει κάθε κάρτα αυτή τη στιγμή: δικά μας δεδομένα ή widget του TradingView.
+function resolveCardSource(item, isFutures) {
+  if (item.type === "bond-json") {
+    return { bondKey: item.bondKey, tag: isFutures ? item.futuresTag : item.cashTag };
+  }
+  if (item.type === "credit") {
+    if (["1M", "3M", "12M"].includes(currentRange)) {
+      // Επίσημο ICE BofA US HY OAS (ημερήσιο). Το widget δεν το υποστηρίζει στο 1M.
+      return { symbol: "FRED:BAMLH0A0HYM2", dateRange: currentRange === "12M" ? "12M" : "3M", tag: "HY OAS %" };
+    }
+    return isCreditEstimateFresh()
+      ? { bondKey: "credit_spread", tag: "HYG/IEI" }
+      : { symbol: "AMEX:HYG", dateRange: currentRange, tag: "HYG" };
+  }
+  return isFutures
+    ? { symbol: item.futures, dateRange: currentRange, tag: item.futuresTag }
+    : { symbol: item.cash, dateRange: currentRange, tag: item.cashTag };
+}
+
+function fillCard(card, source) {
+  const slot = card.querySelector(".widget-slot");
+  card.querySelector(".card-tag").textContent = source.tag;
+  slot.dataset.source = source.bondKey || source.symbol;
+  slot.innerHTML = "";
+  slot.appendChild(source.bondKey
+    ? createBondCardWidget(source.bondKey)
+    : createMiniChartWidget(source.symbol, source.dateRange));
+}
+
 function refreshBondSlotsOnly() {
-  document.querySelectorAll('.widget-slot[data-bond-key]').forEach(slot => {
-    const key = slot.dataset.bondKey;
-    slot.innerHTML = "";
-    slot.appendChild(createBondCardWidget(key));
+  const isFutures = resolveIsFutures();
+  DEFAULT_INSTRUMENTS.filter(item => item.type).forEach(item => {
+    const card = document.querySelector(`.card[data-id="${item.id}"]`);
+    if (!card) return;
+    const source = resolveCardSource(item, isFutures);
+    // Ένα widget του TradingView ανανεώνεται μόνο του, δεν το ξαναφορτώνουμε.
+    const unchanged = card.querySelector(".widget-slot").dataset.source === source.symbol;
+    if (source.bondKey || !unchanged) fillCard(card, source);
   });
 }
 
@@ -287,9 +331,6 @@ function renderCards() {
   const touch = isTouchDevice();
 
   list.forEach(item => {
-    const symbol = isFutures ? item.futures : item.cash;
-    const tag = isFutures ? item.futuresTag : item.cashTag;
-
     const card = document.createElement("section");
     card.className = "card";
     card.dataset.id = item.id;
@@ -299,7 +340,7 @@ function renderCards() {
       <div class="card-header">
         <div class="card-title-wrap">
           <span class="card-title">${item.name}</span>
-          <span class="card-tag">${tag}</span>
+          <span class="card-tag"></span>
         </div>
         <div class="edit-move-btns">
           <button type="button" class="move-btn move-prev" title="Ανταλλαγή με προηγούμενη">←</button>
@@ -320,13 +361,7 @@ function renderCards() {
       shiftCard(item.id, 1);
     });
 
-    const slot = card.querySelector(".widget-slot");
-    if (item.type === "bond-json") {
-      slot.dataset.bondKey = item.bondKey;
-      slot.appendChild(createBondCardWidget(item.bondKey));
-    } else {
-      slot.appendChild(createMiniChartWidget(symbol));
-    }
+    fillCard(card, resolveCardSource(item, isFutures));
 
     attachDesktopDragEvents(card);
     attachHeaderPointerDrag(card);
