@@ -210,7 +210,7 @@ function createBondCardWidget(bondKey) {
       ${isSpread ? "" : `<span class="bond-value">${hasValue ? `${data.value.toFixed(3)}%` : "—"}</span>`}
       <span style="color:${color}">${bp === null ? "" : `${bp >= 0 ? "+" : ""}${bp.toFixed(1)} bp`}</span>
     </div>
-    <div class="bond-asof">${data && data.as_of ? `as of ${data.as_of}${rangeNote}` : ""}</div>
+    <div class="bond-asof">${data && data.as_of ? `as of ${data.as_of}${data.note ? ` · ${data.note}` : ""}${rangeNote}` : ""}</div>
     <div class="bond-chart">${buildYieldChart(points, range, color, `grad-${bondKey}`)}</div>
   `;
   return wrap;
