@@ -10,9 +10,10 @@ import numpy as np
 import pandas as pd
 import yfinance as yf
 
-ECB_URL = (
-    "https://data-api.ecb.europa.eu/service/data/YC/"
-    "B.U2.EUR.4F.G_N_A.SV_C_YM.SR_10Y?lastNObservations=260&format=csvdata"
+# Επίσημη ημερήσια απόδοση του τρέχοντος γερμανικού 10ετούς, 400 ημερολογιακές μέρες.
+BUND_URL = (
+    "https://api.statistiken.bundesbank.de/rest/data/BBSSY/"
+    "D.REN.EUR.A630.000000WT1010.A?format=csv&lang=en&lastNObservations=400"
 )
 
 
@@ -187,110 +188,103 @@ def fetch_credit_spread():
     }
 
 
-def fetch_ecb_points():
-    """Επίσημες ημερήσιες τιμές της ECB: [[epoch_sec, %], ...]"""
-    req = urllib.request.Request(
-        ECB_URL,
-        headers={"Accept": "text/csv", "User-Agent": "MarketPulseBot/1.0"},
-    )
-    # Το ECB API πέφτει συχνά σε timeout/5xx, οπότε δοκιμάζουμε μέχρι 4 φορές.
+BERLIN = "Europe/Berlin"
+# Η τιμή της Bundesbank βγαίνει το μεσημέρι. Η ώρα της βρέθηκε από τη συσχέτιση με ETF:
+# μέγιστη στις 11:00-12:00.
+BUND_FIX_TIME = "11:30"
+# Μεταβολή του Bund (bp) ανά bp μέσης απόδοσης των ETF (δύο γερμανικά κρατικά και το πιο
+# δραστήριο της ευρωζώνης). OLS στο πρώτο μισό από 555 μέρες. Εκτός δείγματος έως 12/2026:
+# corr 0.96, RMSE 1.1 bp έναντι 3.8 bp αν έμενε η τελευταία επίσημη τιμή.
+BUND_ETFS = ["X03G.DE", "EXHD.DE", "EUNH.DE"]
+BUND_YIELD_BETA = -0.1549
+
+
+def fetch_bund_points():
+    """Επίσημες ημερήσιες τιμές της Bundesbank: [[epoch_sec, %], ...]"""
+    req = urllib.request.Request(BUND_URL, headers={"User-Agent": "MarketPulseBot/1.0"})
     raw = None
-    for attempt in range(1, 5):
+    for attempt in range(4):
         try:
             with urllib.request.urlopen(req, timeout=12) as resp:
-                raw = resp.read().decode("utf-8", errors="replace")
+                raw = resp.read().decode("utf-8-sig")
             break
         except (OSError, http.client.HTTPException) as exc:
-            print(f"[ECB] attempt {attempt} failed: {type(exc).__name__}: {exc}")
+            print(f"[Bund] attempt {attempt + 1} failed: {exc}")
             time.sleep(2)
     if raw is None:
         return None
 
     points = []
-    for row in csv.DictReader(io.StringIO(raw)):
-        try:
-            day = datetime.strptime(row["TIME_PERIOD"].strip(), "%Y-%m-%d")
-            value = float(row["OBS_VALUE"])
-        except (KeyError, ValueError):
+    for row in csv.reader(io.StringIO(raw)):
+        try:  # Οι γραμμές επικεφαλίδας και οι αργίες (".") δεν είναι τιμές.
+            fix = pd.Timestamp(datetime.strptime(row[0], "%Y-%m-%d")) + pd.Timedelta(f"{BUND_FIX_TIME}:00")
+            points.append([int(fix.tz_localize(BERLIN).timestamp()), float(row[1])])
+        except (IndexError, ValueError):
             continue
-        noon = day.replace(tzinfo=timezone.utc) + timedelta(hours=12)
-        points.append([int(noon.timestamp()), round(value, 4)])
     points.sort()
-    print(f"[ECB] rows={len(points)}, last={points[-1] if points else None}")
-    if len(points) < 2:
-        return None
-
-    return points
+    print(f"[Bund] rows={len(points)}, last={points[-1] if points else None}")
+    return points if len(points) >= 2 else None
 
 
-# Μεταβολή του ECB 10Y (bp) ανά bp μέσης απόδοσης των παρακάτω κρατικών ETF. OLS στο
-# 12/2023-6/2025. Εκτός δείγματος έως 12/2026, με την ECB 2 μέρες πίσω: corr 0.92,
-# RMSE 1.9 bp έναντι 4.6 bp αν δείχναμε απλώς την τελευταία επίσημη τιμή.
-EU_ETFS = ["EXHD.DE", "IS0L.DE", "VGEA.DE", "IEGA.AS", "IBGM.AS"]
-EU_YIELD_BETA = -0.1256
-
-
-def _estimate_eu10y(anchor_ts, anchor_value):
-    """Σειρά 5λεπτων εκτιμήσεων του yield, αγκυρωμένη στην τελευταία τιμή της ECB."""
-    anchor_day = datetime.fromtimestamp(anchor_ts, timezone.utc).date()
-    returns = []
-    for ticker in EU_ETFS:
-        prices = _adjusted_prices(ticker)
-        if prices is None:
+def _estimate_bund(points):
+    """Σειρά 5λεπτων εκτιμήσεων. Κάθε μέρα πατάει στην πιο πρόσφατη επίσημη τιμή έως τότε."""
+    fixes = {pd.Timestamp(t, unit="s", tz="UTC").tz_convert(BERLIN): v for t, v in points}
+    prices = [p[0].tz_convert(BERLIN) for p in map(_adjusted_prices, BUND_ETFS) if p is not None]
+    days = sorted({day for p in prices for day in p.index.date})
+    parts = []
+    for day in days:
+        fix = max((f for f in fixes if f.date() <= day), default=None)
+        returns = []
+        for p in prices:
+            # Βάση είναι η πράξη πριν από την επίσημη τιμή, αλλιώς η πρώτη μετά, της ίδιας μέρας.
+            same_day = p[p.index.date == fix.date()] if fix is not None else p.iloc[:0]
+            if len(same_day):
+                earlier = same_day[same_day.index <= fix]
+                returns.append(np.log(p / (earlier.iloc[-1] if len(earlier) else same_day.iloc[0])))
+        if len(returns) < 2:
             continue
-        base = _last_close(*prices, anchor_day)
-        # Χωρίς κλείσιμο της ίδιας μέρας με την ECB η σύγκριση θα ήταν λάθος.
-        if base is None or base[0] != anchor_day:
-            continue
-        returns.append((np.log(prices[0] / base[1]) * 1e4).rename(ticker))
-    if len(returns) < 3:
-        print(f"[EU est] only {len(returns)} usable ETFs")
-        return None
-    # Τα ETF δεν κάνουν πράξη κάθε 5 λεπτά: κρατάμε την τελευταία τιμή του καθενός.
-    table = pd.concat(returns, axis=1).sort_index().ffill().dropna()
-    if table.empty:
-        return None
-    return anchor_value + EU_YIELD_BETA * table.mean(axis=1) / 100
+        # Τα ETF δεν κάνουν πράξη κάθε 5 λεπτά: κρατάμε την τελευταία τιμή του καθενός.
+        table = pd.concat(returns, axis=1).sort_index().ffill().dropna()
+        table = table[table.index.date == day]
+        parts.append(fixes[fix] + BUND_YIELD_BETA * table.mean(axis=1) * 100)
+    return pd.concat(parts) if parts else pd.Series(dtype=float)
 
 
-def fetch_eu10y(previous=None):
-    points = fetch_ecb_points()
-    if points is None and previous and previous.get("ecb_ts"):
-        # ECB εκτός λειτουργίας: συνεχίζουμε από τις επίσημες τιμές που έχουμε ήδη.
-        points = [p for p in previous["series"]["12M"] if p[0] <= previous["ecb_ts"]]
+def fetch_bund(previous=None):
+    points = fetch_bund_points()
+    if points is None and previous and previous.get("fix_ts"):
+        # Bundesbank εκτός λειτουργίας: συνεχίζουμε από τις επίσημες τιμές που έχουμε ήδη.
+        points = [p for p in previous["series"]["12M"] if p[0] <= previous["fix_ts"]]
     if not points:
         return None
 
-    ecb_ts, ecb_value = points[-1]
-    ecb_day = datetime.fromtimestamp(ecb_ts, timezone.utc)
+    fix_ts, fix_value = points[-1]
+    fix_time = pd.Timestamp(fix_ts, unit="s", tz="UTC")
     card = {
-        "label": "Euro area AAA 10Y",
-        "source": "ECB yield curve (daily)",
-        "value": ecb_value,
-        "change_bp": round((ecb_value - points[-2][1]) * 100, 1),
-        "as_of": ecb_day.strftime("%Y-%m-%d"),
-        "ecb_ts": ecb_ts,
+        "label": "German Bund 10Y",
+        "source": "Bundesbank (daily)",
+        "value": fix_value,
+        "change_bp": round((fix_value - points[-2][1]) * 100, 1) if len(points) > 1 else None,
+        "as_of": fix_time.strftime("%Y-%m-%d %H:%M UTC"),
+        "fix_ts": fix_ts,
         "series": _daily_ranges(points),
     }
 
-    est = _estimate_eu10y(ecb_ts, ecb_value)
-    if est is None or est.index[-1].date() <= ecb_day.date():
+    est = _estimate_bund(points)
+    if est.empty or est.index[-1] <= fix_time:
         return card
 
     last_ts, current = est.index[-1], float(est.iloc[-1])
     today = est[est.index.date == last_ts.date()]
     before = est[est.index.date < last_ts.date()]
-    # Αν η ECB έχει ήδη το χθεσινό κλείσιμο, συγκρίνουμε με αυτό, αλλιώς με την εκτίμησή του.
-    prev = float(before.iloc[-1]) if len(before) else ecb_value
-    if len(before) and before.index[-1].date() == ecb_day.date():
-        prev = ecb_value
+    prev = float(before.iloc[-1]) if len(before) else points[-2][1]
     card.update(
-        label="Euro area AAA 10Y (est.)",
-        source="ECB + EUR government bond ETFs (Yahoo)",
+        label="German Bund 10Y (est.)",
+        source="Bundesbank + German government bond ETFs (Yahoo)",
         value=round(current, 4),
         change_bp=round((current - prev) * 100, 1),
         as_of=last_ts.tz_convert("UTC").strftime("%Y-%m-%d %H:%M UTC"),
-        note=f"ECB {ecb_value:.3f}% ({ecb_day.day}/{ecb_day.month})",
+        note=f"Bundesbank {fix_value:.2f}% ({fix_time.day}/{fix_time.month})",
         series={
             "5D": _to_points(est.iloc[::-3][::-1]),
             **_daily_ranges(points + [[int(last_ts.timestamp()), round(current, 4)]]),
@@ -311,14 +305,14 @@ def main():
     payload = {"updated_at": datetime.now(timezone.utc).isoformat()}
     for key, fetch in (
         ("us10y", fetch_us10y),
-        ("eu10y", lambda: fetch_eu10y(previous.get("eu10y"))),
+        ("de10y", lambda: fetch_bund(previous.get("de10y"))),
         ("credit_spread", fetch_credit_spread),
     ):
         # Σε αποτυχία πηγής κρατάμε την τελευταία καλή τιμή· το as_of δείχνει την ηλικία της.
         payload[key] = fetch() or previous.get(key)
 
     # Ίδια δεδομένα = κανένα commit και κανένα άσκοπο Pages build.
-    if all(payload[k] == previous.get(k) for k in ("us10y", "eu10y", "credit_spread")):
+    if all(payload[k] == previous.get(k) for k in ("us10y", "de10y", "credit_spread")):
         print("No new data")
         return
 

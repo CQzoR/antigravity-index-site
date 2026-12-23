@@ -4,7 +4,7 @@ const DEFAULT_INSTRUMENTS = [
   { id: "dji", name: "Dow 30", cash: "FOREXCOM:DJI", cashTag: "DJI", futures: "OANDA:US30USD", futuresTag: "YM1!" },
   { id: "rut", name: "Russell 2000", cash: "OANDA:US2000USD", cashTag: "RUT", futures: "OANDA:US2000USD", futuresTag: "RTY1!" },
   { id: "us10y", name: "US 10Y Yield", type: "bond-json", bondKey: "us10y", cashTag: "US10Y", futuresTag: "US10Y" },
-  { id: "eu10y", name: "EU 10Y Yield", type: "bond-json", bondKey: "eu10y", cashTag: "EU10Y", futuresTag: "EU10Y" },
+  { id: "eu10y", name: "Germany 10Y Yield", type: "bond-json", bondKey: "de10y", cashTag: "DE10Y", futuresTag: "DE10Y" },
   { id: "credit", name: "Credit", type: "credit" },
   { id: "vix", name: "VIX", cash: "CAPITALCOM:VIX", cashTag: "VIX", futures: "CAPITALCOM:VIX", futuresTag: "VIX" },
   { id: "dxy", name: "DXY", cash: "CAPITALCOM:DXY", cashTag: "DXY", futures: "CAPITALCOM:DXY", futuresTag: "DXY" },
@@ -169,7 +169,7 @@ async function loadBondsData() {
   }
 }
 
-// Επιλέγει τη σειρά του ενεργού timeframe. Αν δεν υπάρχει (π.χ. η ECB δίνει
+// Επιλέγει τη σειρά του ενεργού timeframe. Αν δεν υπάρχει (π.χ. η Bundesbank δίνει
 // μόνο ημερήσιες τιμές, άρα όχι 1D), πέφτει στην αμέσως μεγαλύτερη διαθέσιμη.
 function pickBondSeries(data) {
   const series = (data && data.series) || {};
