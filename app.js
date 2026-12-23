@@ -218,11 +218,10 @@ function loadTvMiniChart() {
 
 // Το στιλ Baseline χωρίζει το γράφημα στην πρώτη τιμή του διαστήματος, δηλαδή στο
 // άνοιγμα της ημέρας στο 1D: πράσινο από πάνω, κόκκινο από κάτω.
-function createMiniChartWidget(symbol, dateRange = currentRange, upIsBad = false) {
+function createMiniChartWidget(symbol, dateRange = currentRange) {
   if (tvMiniChartFailed) return createIframeChartWidget(symbol, dateRange);
   const chart = document.createElement("tv-mini-chart");
-  // Στο credit spread η άνοδος είναι κακή για τις μετοχές, άρα κόκκινη.
-  chart.className = upIsBad ? "tv-mini up-is-bad" : "tv-mini";
+  chart.className = "tv-mini";
   chart.setAttribute("symbol", symbol);
   chart.setAttribute("time-frame", dateRange);
   chart.setAttribute("line-chart-type", "Baseline");
@@ -266,12 +265,17 @@ function createIframeChartWidget(symbol, dateRange) {
 // Αυτό το widget δείχνει τη μεταβολή όλου του διαστήματος, γι' αυτό το 1D μένει στο πρώτο.
 const PERIOD_INTERVALS = { "5D": "5d|5", "1M": "1m|30", "3M": "3m|1D", "12M": "12m|1D" };
 
-function createPeriodChartWidget(symbol, dateRange) {
+function createPeriodChartWidget(symbol, dateRange, isSpread) {
+  // Τα στοιχεία του FRED βγαίνουν το πολύ μία φορά τη μέρα: με μικρότερο βήμα το γράφημα μένει άδειο.
+  const interval = symbol.startsWith("FRED:")
+    ? PERIOD_INTERVALS[dateRange].replace(/\|.*/, "|1D")
+    : PERIOD_INTERVALS[dateRange];
   const container = embedTradingView("symbol-overview", {
     symbols: [[symbol, `${symbol}|${dateRange}`]],
-    dateRanges: [PERIOD_INTERVALS[dateRange]],
+    dateRanges: [interval],
     chartType: "area",
-    changeMode: "percent-only",
+    changeMode: isSpread ? "price-only" : "percent-only",
+    hideSymbolLogo: isSpread,
     scalePosition: "no",
     gridLineColor: "rgba(0, 0, 0, 0)",
     fontSize: "10",
@@ -281,14 +285,15 @@ function createPeriodChartWidget(symbol, dateRange) {
     hideMarketStatus: true
   });
   container.classList.add("tv-period");
+  // Στο credit spread η άνοδος είναι κακή για τις μετοχές, άρα κόκκινη.
+  container.classList.toggle("up-is-bad", isSpread);
   return container;
 }
 
-function createTvWidget({ symbol, dateRange, upIsBad }) {
-  // Το δεύτερο widget δεν έχει δεδομένα FRED, άρα το επίσημο spread μένει στο πρώτο.
-  return PERIOD_INTERVALS[dateRange] && !symbol.startsWith("FRED:")
-    ? createPeriodChartWidget(symbol, dateRange)
-    : createMiniChartWidget(symbol, dateRange, upIsBad);
+function createTvWidget({ symbol, dateRange, isSpread = false }) {
+  return PERIOD_INTERVALS[dateRange]
+    ? createPeriodChartWidget(symbol, dateRange, isSpread)
+    : createMiniChartWidget(symbol, dateRange);
 }
 
 async function loadBondsData() {
@@ -451,8 +456,8 @@ function resolveCardSource(item, isFutures) {
   }
   if (item.type === "credit") {
     if (["1M", "3M", "12M"].includes(currentRange)) {
-      // Επίσημο ICE BofA US HY OAS (ημερήσιο). Το widget δεν το υποστηρίζει στο 1M.
-      return { symbol: "FRED:BAMLH0A0HYM2", dateRange: currentRange === "12M" ? "12M" : "3M", tag: "Spread % · ↑ risk off", upIsBad: true };
+      // Επίσημο ICE BofA US HY OAS (ημερήσιο).
+      return { symbol: "FRED:BAMLH0A0HYM2", dateRange: currentRange, tag: "Spread % · ↑ risk off", isSpread: true };
     }
     return isCreditEstimateFresh()
       ? { bondKey: "credit_spread", tag: "HYG/IEI" }

@@ -558,15 +558,9 @@ body.edit-mode .widget-slot::after {
   touch-action: pan-y;
 }
 
-.tv-mini.up-is-bad {
-  --tv-widget-positive-color: #f7525f;
-  --tv-widget-positive-line-color: #f7525f;
-  --tv-widget-positive-area-top-color: rgba(247, 82, 95, 0.28);
-  --tv-widget-positive-area-bottom-color: rgba(247, 82, 95, 0.05);
-  --tv-widget-negative-color: #22ab94;
-  --tv-widget-negative-line-color: #22ab94;
-  --tv-widget-negative-area-top-color: rgba(34, 171, 148, 0.05);
-  --tv-widget-negative-area-bottom-color: rgba(34, 171, 148, 0.28);
+/* Το widget βάφει πάντα πράσινη την άνοδο και δεν έχει ρύθμιση: εδώ αλλάζουν θέση κόκκινο και πράσινο. */
+.tv-period.up-is-bad iframe {
+  filter: hue-rotate(180deg);
 }
 
 /* Στο Edit το σύρσιμο ανήκει στην κάρτα, όχι στο γράφημα. */
