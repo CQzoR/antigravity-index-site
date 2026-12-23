@@ -72,6 +72,21 @@ function findSymbols(text) {
     .map(([, entry]) => entry);
 }
 
+const MARKETS = [["TRADEGATE", "Γερμανία"], ["EURONEXT", "Euronext"], ["ATHEX", "Αθήνα"]];
+
+function findByTicker(ticker) {
+  return SYMBOL_LIST.filter(([symbol]) => symbol.split(":")[1] === ticker);
+}
+
+// Σκέτο τίκερ εκτός λίστας μπορεί να είναι άλλο προϊόν σε κάθε χρηματιστήριο (JEDI: ευρωπαϊκό
+// και αμερικανικό ETF), γι' αυτό επιλέγεται ευρωπαϊκή αγορά αντί να μαντεύει το TradingView.
+// Για αμερικανική μετοχή εκτός λίστας χρειάζεται και το χρηματιστήριο: NASDAQ:SOFI.
+function findMarkets(text) {
+  const ticker = plainText(text);
+  if (!/^[A-Z0-9]{1,5}$/.test(ticker) || findByTicker(ticker).length) return [];
+  return MARKETS.map(([exchange, label]) => [`${exchange}:${ticker}`, label]);
+}
+
 // Οι αλλαγές μένουν στον browser όποιου τις κάνει: { cardId: { symbol, name } }.
 // Οι κάρτες που πρόσθεσε έχουν id "extra-…", οι αρχικές που έβγαλε έχουν { removed: true }.
 function loadCustomSymbols() {
@@ -492,7 +507,9 @@ function toggleSymbolForm(card) {
       }))
       : findSymbols(text).slice(0, 8).map(([symbol, name]) =>
         createOption(name, symbol.split(":")[1], () => apply({ symbol, name })));
-    matches.replaceChildren(...options);
+    const markets = findMarkets(text).map(([symbol, label]) =>
+      createOption(symbol.split(":")[1], label, () => apply({ symbol, name: "" })));
+    matches.replaceChildren(...options, ...markets);
   };
   form.elements.symbol.addEventListener("input", () => {
     // Το παλιό όνομα δεν ταιριάζει στο νέο τίκερ.
@@ -505,9 +522,13 @@ function toggleSymbolForm(card) {
   form.addEventListener("submit", (e) => {
     e.preventDefault();
     const typed = form.elements.symbol.value.trim().toUpperCase();
-    const known = SYMBOL_LIST.filter(([listed]) => listed.split(":")[1] === typed);
+    const known = findByTicker(typed);
     if (known.length === 1) {
       apply({ symbol: known[0][0], name: form.elements.label.value.trim() || known[0][1] });
+      return;
+    }
+    if (known.length || findMarkets(typed).length) {
+      form.querySelector(".symbol-form-error").textContent = "Διάλεξε από τη λίστα";
       return;
     }
     const symbol = normalizeSymbol(form.elements.symbol.value);
