@@ -385,6 +385,44 @@ body.edit-mode .widget-slot::after {
   outline-offset: -1px;
 }
 
+.symbol-matches {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.symbol-matches:empty,
+.symbol-matches:not(:empty) + input {
+  display: none;
+}
+
+.symbol-matches button {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 5px 6px;
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  color: var(--text);
+  background: none;
+  border: 0;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.symbol-matches button:hover,
+.symbol-matches button:focus-visible {
+  background: rgba(59, 130, 246, 0.2);
+  outline: none;
+}
+
+.symbol-matches small {
+  font-size: 11px;
+  color: var(--muted);
+}
+
 .symbol-form-error {
   font-size: 11px;
   color: #f7525f;

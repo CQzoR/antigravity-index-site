@@ -53,6 +53,27 @@ function normalizeSymbol(text) {
   return exchange ? `${exchange}:${ticker.replace(/-/g, "_")}` : symbol;
 }
 
+function plainText(text) {
+  return text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().trim();
+}
+
+// Πρώτα όσα έχουν ακριβώς αυτό το τίκερ, μετά όσα αρχίζουν έτσι, μετά όσα το περιέχουν.
+function findSymbols(text) {
+  const query = plainText(text);
+  if (!query) return [];
+  const rank = ([symbol, name]) => {
+    const ticker = symbol.split(":")[1];
+    const title = plainText(name);
+    if (ticker === query) return 0;
+    if (ticker.startsWith(query) || title.startsWith(query)) return 1;
+    return title.includes(query) || symbol.includes(query) ? 2 : 3;
+  };
+  return SYMBOL_LIST.map(entry => [rank(entry), entry])
+    .filter(([r]) => r < 3)
+    .sort((a, b) => a[0] - b[0])
+    .map(([, entry]) => entry);
+}
+
 // Οι αλλαγές τίκερ μένουν στον browser όποιου τις κάνει: { cardId: { symbol, name } }
 function loadCustomSymbols() {
   try {
@@ -419,6 +440,7 @@ function toggleSymbolForm(card) {
   form.noValidate = true;
   form.innerHTML = `
     <input name="symbol" placeholder="Τίκερ, π.χ. AAPL" aria-label="Τίκερ" autocomplete="off" autocapitalize="characters" spellcheck="false" />
+    <div class="symbol-matches"></div>
     <input name="label" placeholder="Όνομα (προαιρετικό)" aria-label="Όνομα" maxlength="24" autocomplete="off" />
     <div class="symbol-form-error" role="alert"></div>
     <div class="symbol-form-actions">
@@ -436,8 +458,32 @@ function toggleSymbolForm(card) {
     showInstrument(card, getInstruments().find(i => i.id === id));
   };
 
+  const matches = form.querySelector(".symbol-matches");
+  form.elements.symbol.addEventListener("input", () => {
+    // Το παλιό όνομα δεν ταιριάζει στο νέο τίκερ.
+    if (form.elements.label.value === current.name) form.elements.label.value = "";
+    form.querySelector(".symbol-form-error").textContent = "";
+    matches.replaceChildren(...findSymbols(form.elements.symbol.value).slice(0, 8).map(([symbol, name]) => {
+      const option = document.createElement("button");
+      const code = document.createElement("small");
+      option.type = "button";
+      option.textContent = name;
+      code.textContent = symbol.split(":")[1];
+      option.title = symbol;
+      option.appendChild(code);
+      option.addEventListener("click", () => apply({ symbol, name }));
+      return option;
+    }));
+  });
+
   form.addEventListener("submit", (e) => {
     e.preventDefault();
+    const typed = form.elements.symbol.value.trim().toUpperCase();
+    const known = SYMBOL_LIST.filter(([listed]) => listed.split(":")[1] === typed);
+    if (known.length === 1) {
+      apply({ symbol: known[0][0], name: form.elements.label.value.trim() || known[0][1] });
+      return;
+    }
     const symbol = normalizeSymbol(form.elements.symbol.value);
     if (!SYMBOL_PATTERN.test(symbol)) {
       form.querySelector(".symbol-form-error").textContent = "Γράψε π.χ. AAPL ή NASDAQ:AAPL";
