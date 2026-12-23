@@ -174,6 +174,23 @@ body.edit-mode .edit-btn,
   color: #93c5fd;
 }
 
+body:not(.edit-mode) #reset-btn {
+  display: none;
+}
+
+body.edit-mode #reset-btn {
+  min-width: 68px;
+  background: var(--panel);
+  border-color: var(--border);
+  color: var(--text);
+}
+
+body.edit-mode #reset-btn.asking {
+  background: rgba(247, 82, 95, 0.18);
+  border-color: #f7525f;
+  color: #ff8a94;
+}
+
 .cards-grid {
   display: grid;
   gap: 10px;
@@ -664,6 +681,11 @@ body.edit-mode .tv-mini {
   .card-tag {
     font-size: 10px;
     padding: 1px 4px;
+  }
+
+  /* Στο Edit το Reset παίρνει τη θέση του διαστήματος, για να μη βγαίνει εκτός οθόνης. */
+  body.edit-mode .range-select {
+    display: none;
   }
 
   /* Στο Edit τα κουμπιά χρειάζονται τον χώρο της ετικέτας. */

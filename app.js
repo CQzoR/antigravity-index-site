@@ -772,8 +772,29 @@ function applyEditModeClass() {
     btn.setAttribute("aria-pressed", String(isEditMode));
     btn.textContent = isEditMode ? "Done" : "Edit";
   }
+  setResetAsking(false);
   if (!isEditMode) document.querySelectorAll(".symbol-form").forEach(form => form.remove());
   syncCardDragState();
+}
+
+// Το πρώτο πάτημα ρωτάει, το δεύτερο επαναφέρει τα τίκερ και τη σειρά των καρτών.
+let resetAskTimer = null;
+
+function setResetAsking(asking) {
+  const btn = document.getElementById("reset-btn");
+  clearTimeout(resetAskTimer);
+  btn.classList.toggle("asking", asking);
+  btn.textContent = asking ? "Σίγουρα;" : "Reset";
+  if (asking) resetAskTimer = setTimeout(() => setResetAsking(false), 4000);
+}
+
+function handleResetClick() {
+  const asking = document.getElementById("reset-btn").classList.contains("asking");
+  setResetAsking(!asking);
+  if (!asking) return;
+  localStorage.removeItem(STORAGE_SYMBOLS);
+  localStorage.removeItem(STORAGE_ORDER);
+  renderCards();
 }
 
 function initControls() {
@@ -820,6 +841,8 @@ function initControls() {
       applyEditModeClass();
     });
   }
+
+  document.getElementById("reset-btn").addEventListener("click", handleResetClick);
 
   const fsBtn = document.getElementById("fullscreen-btn");
   if (fsBtn) {
