@@ -11,6 +11,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: update-bonds
+  cancel-in-progress: false
+
 jobs:
   update-bonds:
     runs-on: ubuntu-latest

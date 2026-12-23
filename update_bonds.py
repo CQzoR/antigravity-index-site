@@ -163,6 +163,11 @@ def main():
         # Σε αποτυχία πηγής κρατάμε την τελευταία καλή τιμή· το as_of δείχνει την ηλικία της.
         payload[key] = fetch() or previous.get(key)
 
+    # Ίδια δεδομένα = κανένα commit και κανένα άσκοπο Pages build.
+    if all(payload[k] == previous.get(k) for k in ("us10y", "eu10y", "credit_spread")):
+        print("No new data")
+        return
+
     with open("bonds.json", "w", encoding="utf-8") as f:
         json.dump(payload, f, separators=(",", ":"))
 
