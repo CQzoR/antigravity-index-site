@@ -232,7 +232,7 @@ function createMiniChartWidget(symbol, dateRange = currentRange, upIsBad = false
   return chart;
 }
 
-function createIframeChartWidget(symbol, dateRange) {
+function embedTradingView(name, config) {
   const container = document.createElement("div");
   container.className = "tradingview-widget-container";
 
@@ -242,22 +242,53 @@ function createIframeChartWidget(symbol, dateRange) {
 
   const script = document.createElement("script");
   script.type = "text/javascript";
-  script.src = "https://s3.tradingview.com/external-embedding/embed-widget-mini-symbol-overview.js";
+  script.src = `https://s3.tradingview.com/external-embedding/embed-widget-${name}.js`;
   script.async = true;
   script.innerHTML = JSON.stringify({
-    symbol,
     width: "100%",
     height: "100%",
     locale: "en",
-    dateRange,
     colorTheme: "dark",
     isTransparent: true,
     autosize: true,
-    largeChartUrl: "",
-    noTimeScale: false
+    noTimeScale: false,
+    ...config
   });
   container.appendChild(script);
   return container;
+}
+
+function createIframeChartWidget(symbol, dateRange) {
+  return embedTradingView("mini-symbol-overview", { symbol, dateRange, largeChartUrl: "" });
+}
+
+// Το tv-mini-chart δείχνει πάντα τη σημερινή μεταβολή, όποιο διάστημα κι αν έχει το γράφημα.
+// Αυτό το widget δείχνει τη μεταβολή όλου του διαστήματος, γι' αυτό το 1D μένει στο πρώτο.
+const PERIOD_INTERVALS = { "5D": "5d|5", "1M": "1m|30", "3M": "3m|1D", "12M": "12m|1D" };
+
+function createPeriodChartWidget(symbol, dateRange) {
+  const container = embedTradingView("symbol-overview", {
+    symbols: [[symbol, `${symbol}|${dateRange}`]],
+    dateRanges: [PERIOD_INTERVALS[dateRange]],
+    chartType: "area",
+    changeMode: "percent-only",
+    scalePosition: "no",
+    gridLineColor: "rgba(0, 0, 0, 0)",
+    fontSize: "10",
+    headerFontSize: "small",
+    lineWidth: 2,
+    hideDateRanges: true,
+    hideMarketStatus: true
+  });
+  container.classList.add("tv-period");
+  return container;
+}
+
+function createTvWidget({ symbol, dateRange, upIsBad }) {
+  // Το δεύτερο widget δεν έχει δεδομένα FRED, άρα το επίσημο spread μένει στο πρώτο.
+  return PERIOD_INTERVALS[dateRange] && !symbol.startsWith("FRED:")
+    ? createPeriodChartWidget(symbol, dateRange)
+    : createMiniChartWidget(symbol, dateRange, upIsBad);
 }
 
 async function loadBondsData() {
@@ -309,6 +340,17 @@ function bondReference(data, range, points, isSpread) {
     if (typeof data.value === "number") return data.value - data.change_bp / 100;
   }
   return points[0][1];
+}
+
+const PERIOD_LABELS = { "5D": "5D", "1M": "1M", "3M": "3M", "12M": "1Y" };
+
+// Στο 1D η μεταβολή από το προηγούμενο κλείσιμο, αλλιώς από την αρχή του γραφήματος, σε bp.
+function bondChange(data, range, points, isSpread) {
+  if (range !== "1D" && points.length >= 2) {
+    const change = points[points.length - 1][1] - points[0][1];
+    return isSpread ? change : change * 100;
+  }
+  return data && typeof data.change_bp === "number" ? data.change_bp : null;
 }
 
 function buildYieldChart(points, range, ref, id) {
@@ -373,9 +415,9 @@ function createBondCardWidget(bondKey) {
   const raw = (bondsCache && bondsCache[bondKey]) || null;
   const data = isSpread && raw && typeof raw.change_bp === "number" ? invertSpread(raw) : raw;
   const hasValue = Boolean(data) && typeof data.value === "number";
-  const bp = data && typeof data.change_bp === "number" ? data.change_bp : null;
-  const color = bp !== null && bp < 0 ? DOWN_COLOR : UP_COLOR;
   const { range, points } = pickBondSeries(data);
+  const bp = bondChange(data, range, points, isSpread);
+  const color = bp !== null && bp < 0 ? DOWN_COLOR : UP_COLOR;
   const rangeNote = points.length && range !== currentRange ? ` · chart ${range === "12M" ? "1Y" : range}` : "";
   const chart = points.length >= 2
     ? buildYieldChart(points, range, bondReference(data, range, points, isSpread), bondKey)
@@ -386,6 +428,7 @@ function createBondCardWidget(bondKey) {
     <div class="bond-quote">
       ${isSpread ? "" : `<span class="bond-value">${hasValue ? `${data.value.toFixed(3)}%` : "—"}</span>`}
       <span style="color:${color}">${bp === null ? "" : `${bp >= 0 ? "+" : ""}${bp.toFixed(1)} bp`}</span>
+      ${bp !== null && PERIOD_LABELS[range] ? `<span class="bond-period">${PERIOD_LABELS[range]}</span>` : ""}
     </div>
     <div class="bond-asof">${data && data.as_of ? `as of ${formatAsOf(data.as_of)}${data.note ? ` · ${data.note}` : ""}${rangeNote}` : ""}</div>
     <div class="bond-chart">${chart}</div>
@@ -427,7 +470,7 @@ function fillCard(card, source) {
   slot.innerHTML = "";
   slot.appendChild(source.bondKey
     ? createBondCardWidget(source.bondKey)
-    : createMiniChartWidget(source.symbol, source.dateRange, source.upIsBad));
+    : createTvWidget(source));
 }
 
 function refreshBondSlotsOnly() {

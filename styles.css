@@ -507,6 +507,15 @@ body.edit-mode .widget-slot::after {
   font-size: 15px;
 }
 
+.bond-quote span {
+  white-space: nowrap;
+}
+
+.bond-period {
+  color: var(--muted);
+  font-size: 0.85em;
+}
+
 .bond-asof,
 .bond-empty {
   font-size: 11px;
@@ -561,7 +570,8 @@ body.edit-mode .widget-slot::after {
 }
 
 /* Στο Edit το σύρσιμο ανήκει στην κάρτα, όχι στο γράφημα. */
-body.edit-mode .tv-mini {
+body.edit-mode .tv-mini,
+body.edit-mode .tradingview-widget-container {
   pointer-events: none;
 }
 
@@ -653,7 +663,8 @@ body.edit-mode .tv-mini {
   }
 
   /* Δύο στενές κάρτες δίπλα δίπλα: μικρότερα γράμματα, για να μένει χώρος στο γράφημα. */
-  body:not(.size-l) .tv-mini {
+  body:not(.size-l) .tv-mini,
+  body:not(.size-l) .tv-period {
     zoom: 0.72;
   }
 

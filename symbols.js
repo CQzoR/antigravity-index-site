@@ -107,6 +107,7 @@ const SYMBOL_LIST = [
   ["TRADEGATE:IUSQ", "iShares MSCI ACWI"],
   ["TRADEGATE:IUSA", "iShares Core S&P 500 Dist"],
   ["TRADEGATE:EUNK", "iShares Core Europe"],
+  ["TRADEGATE:V50A", "Amundi Euro Stoxx 50"],
   ["TRADEGATE:EXW1", "iShares Euro Stoxx 50"],
   ["TRADEGATE:EXV1", "iShares Europe Banks"],
   ["TRADEGATE:PPFB", "iShares Physical Gold"],
