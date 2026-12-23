@@ -359,12 +359,30 @@ body.edit-mode .widget-slot::after {
   display: block;
 }
 
+.bond-ref {
+  stroke: var(--muted);
+  stroke-width: 1;
+  stroke-dasharray: 5 4;
+}
+
 .bond-axis {
   display: flex;
   justify-content: space-between;
   margin-top: 6px;
   font-size: 12px;
   font-weight: 600;
+}
+
+.tv-mini {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: pan-y;
+}
+
+/* Στο Edit το σύρσιμο ανήκει στην κάρτα, όχι στο γράφημα. */
+body.edit-mode .tv-mini {
+  pointer-events: none;
 }
 
 .tradingview-widget-container {

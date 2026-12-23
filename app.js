@@ -100,7 +100,37 @@ function updateHeaderClockAndBadge() {
   lastResolvedIsFutures = isFutures;
 }
 
+const TV_MINI_CHART_SRC = "https://widgets.tradingview-widget.com/w/en/tv-mini-chart.js";
+let tvMiniChartFailed = false;
+
+function loadTvMiniChart() {
+  const script = document.createElement("script");
+  script.type = "module";
+  script.src = TV_MINI_CHART_SRC;
+  // Αν δεν φορτώσει, οι κάρτες γυρίζουν στο παλιό widget (χωρίς γραμμή ανοίγματος).
+  script.onerror = () => {
+    tvMiniChartFailed = true;
+    renderCards();
+  };
+  document.head.appendChild(script);
+}
+
+// Το στιλ Baseline χωρίζει το γράφημα στην πρώτη τιμή του διαστήματος, δηλαδή στο
+// άνοιγμα της ημέρας στο 1D: πράσινο από πάνω, κόκκινο από κάτω.
 function createMiniChartWidget(symbol, dateRange = currentRange) {
+  if (tvMiniChartFailed) return createIframeChartWidget(symbol, dateRange);
+  const chart = document.createElement("tv-mini-chart");
+  chart.className = "tv-mini";
+  chart.setAttribute("symbol", symbol);
+  chart.setAttribute("time-frame", dateRange);
+  chart.setAttribute("line-chart-type", "Baseline");
+  chart.setAttribute("theme", "dark");
+  chart.toggleAttribute("transparent", true);
+  chart.toggleAttribute("show-time-scale", true);
+  return chart;
+}
+
+function createIframeChartWidget(symbol, dateRange) {
   const container = document.createElement("div");
   container.className = "tradingview-widget-container";
 
@@ -156,20 +186,31 @@ function formatBondTime(epochSec, range) {
     : d.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 }
 
-function buildYieldChart(points, range, color, gradientId) {
-  if (points.length < 2) {
-    return `<div class="bond-empty">Αναμονή δεδομένων feed</div>`;
+const UP_COLOR = "#22ab94";
+const DOWN_COLOR = "#f7525f";
+
+// Επίπεδο της διακεκομμένης. Στο 1D είναι το προηγούμενο κλείσιμο, από όπου βγαίνει
+// και το +/- της κάρτας. Στα μεγαλύτερα διαστήματα είναι η αρχή του γραφήματος.
+function bondReference(data, range, points, isSpread) {
+  if (range === "1D" && typeof data.change_bp === "number") {
+    if (isSpread) return 0;
+    if (typeof data.value === "number") return data.value - data.change_bp / 100;
   }
+  return points[0][1];
+}
+
+function buildYieldChart(points, range, ref, aboveColor, belowColor, id) {
   const values = points.map(p => p[1]);
-  const min = Math.min(...values);
-  const span = Math.max(...values) - min || 1;
+  const min = Math.min(...values, ref);
+  const span = Math.max(...values, ref) - min || 1;
   const w = 300;
   const h = 100;
-  const coords = values.map((v, i) => {
-    const x = (i / (values.length - 1)) * w;
-    const y = h - 4 - ((v - min) / span) * (h - 8);
-    return `${x.toFixed(1)},${y.toFixed(1)}`;
-  }).join(" ");
+  const toY = v => h - 4 - ((v - min) / span) * (h - 8);
+  const refY = toY(ref).toFixed(1);
+  const split = refY / h;
+  const coords = values
+    .map((v, i) => `${((i / (values.length - 1)) * w).toFixed(1)},${toY(v).toFixed(1)}`)
+    .join(" ");
   const labels = [0, 0.5, 1]
     .map(f => points[Math.round(f * (points.length - 1))][0])
     .map(t => `<span>${formatBondTime(t, range)}</span>`)
@@ -178,13 +219,20 @@ function buildYieldChart(points, range, color, gradientId) {
   return `
     <svg class="bond-svg" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">
       <defs>
-        <linearGradient id="${gradientId}" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stop-color="${color}" stop-opacity="0.28" />
-          <stop offset="1" stop-color="${color}" stop-opacity="0" />
+        <linearGradient id="line-${id}" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="${h}">
+          <stop offset="${split}" stop-color="${aboveColor}" />
+          <stop offset="${split}" stop-color="${belowColor}" />
+        </linearGradient>
+        <linearGradient id="fill-${id}" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="${h}">
+          <stop offset="0" stop-color="${aboveColor}" stop-opacity="0.28" />
+          <stop offset="${split}" stop-color="${aboveColor}" stop-opacity="0.05" />
+          <stop offset="${split}" stop-color="${belowColor}" stop-opacity="0.05" />
+          <stop offset="1" stop-color="${belowColor}" stop-opacity="0.28" />
         </linearGradient>
       </defs>
-      <polygon fill="url(#${gradientId})" points="0,${h} ${coords} ${w},${h}" />
-      <polyline fill="none" stroke="${color}" stroke-width="2" vector-effect="non-scaling-stroke" points="${coords}" />
+      <polygon fill="url(#fill-${id})" points="0,${refY} ${coords} ${w},${refY}" />
+      <line class="bond-ref" x1="0" y1="${refY}" x2="${w}" y2="${refY}" vector-effect="non-scaling-stroke" />
+      <polyline fill="none" stroke="url(#line-${id})" stroke-width="2" vector-effect="non-scaling-stroke" points="${coords}" />
     </svg>
     <div class="bond-axis">${labels}</div>
   `;
@@ -199,10 +247,15 @@ function createBondCardWidget(bondKey) {
   const hasValue = Boolean(data) && typeof data.value === "number";
   const bp = data && typeof data.change_bp === "number" ? data.change_bp : null;
   // Άνοιγμα του credit spread = risk-off, άρα κόκκινο.
-  const isRed = bp !== null && (isSpread ? bp > 0 : bp < 0);
-  const color = isRed ? "#f7525f" : "#22ab94";
+  const aboveColor = isSpread ? DOWN_COLOR : UP_COLOR;
+  const belowColor = isSpread ? UP_COLOR : DOWN_COLOR;
+  const color = bp === null || bp === 0 ? UP_COLOR : bp > 0 ? aboveColor : belowColor;
   const { range, points } = pickBondSeries(data);
   const rangeNote = points.length && range !== currentRange ? ` · chart ${range === "12M" ? "1Y" : range}` : "";
+  const note = isSpread ? "↑ = περισσότερο ρίσκο" : data && data.note;
+  const chart = points.length >= 2
+    ? buildYieldChart(points, range, bondReference(data, range, points, isSpread), aboveColor, belowColor, bondKey)
+    : `<div class="bond-empty">Αναμονή δεδομένων feed</div>`;
 
   wrap.innerHTML = `
     <div class="bond-source">${data ? data.label || data.ticker : "—"}</div>
@@ -210,8 +263,8 @@ function createBondCardWidget(bondKey) {
       ${isSpread ? "" : `<span class="bond-value">${hasValue ? `${data.value.toFixed(3)}%` : "—"}</span>`}
       <span style="color:${color}">${bp === null ? "" : `${bp >= 0 ? "+" : ""}${bp.toFixed(1)} bp`}</span>
     </div>
-    <div class="bond-asof">${data && data.as_of ? `as of ${data.as_of}${data.note ? ` · ${data.note}` : ""}${rangeNote}` : ""}</div>
-    <div class="bond-chart">${buildYieldChart(points, range, color, `grad-${bondKey}`)}</div>
+    <div class="bond-asof">${data && data.as_of ? `as of ${data.as_of}${note ? ` · ${note}` : ""}${rangeNote}` : ""}</div>
+    <div class="bond-chart">${chart}</div>
   `;
   return wrap;
 }
@@ -590,6 +643,7 @@ function applySizeClass() {
   document.body.classList.add(`size-${currentSize}`);
 }
 
+loadTvMiniChart();
 initControls();
 updateHeaderClockAndBadge();
 loadBondsData().finally(() => renderCards());
