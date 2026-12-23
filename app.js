@@ -285,7 +285,7 @@ function createPeriodChartWidget(symbol, dateRange, isSpread) {
     hideMarketStatus: true
   });
   container.classList.add("tv-period");
-  // Στο credit spread η άνοδος είναι κακή για τις μετοχές, άρα κόκκινη.
+  // Στο credit spread πάνω = risk off = κόκκινο, κάτω = risk on = πράσινο.
   container.classList.toggle("up-is-bad", isSpread);
   return container;
 }
@@ -358,7 +358,8 @@ function bondChange(data, range, points, isSpread) {
   return data && typeof data.change_bp === "number" ? data.change_bp : null;
 }
 
-function buildYieldChart(points, range, ref, id) {
+function buildYieldChart(points, range, ref, id, isSpread) {
+  const [above, below] = isSpread ? [DOWN_COLOR, UP_COLOR] : [UP_COLOR, DOWN_COLOR];
   const values = points.map(p => p[1]);
   const min = Math.min(...values, ref);
   const span = Math.max(...values, ref) - min || 1;
@@ -379,14 +380,14 @@ function buildYieldChart(points, range, ref, id) {
     <svg class="bond-svg" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">
       <defs>
         <linearGradient id="line-${id}" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="${h}">
-          <stop offset="${split}" stop-color="${UP_COLOR}" />
-          <stop offset="${split}" stop-color="${DOWN_COLOR}" />
+          <stop offset="${split}" stop-color="${above}" />
+          <stop offset="${split}" stop-color="${below}" />
         </linearGradient>
         <linearGradient id="fill-${id}" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="${h}">
-          <stop offset="0" stop-color="${UP_COLOR}" stop-opacity="0.28" />
-          <stop offset="${split}" stop-color="${UP_COLOR}" stop-opacity="0.05" />
-          <stop offset="${split}" stop-color="${DOWN_COLOR}" stop-opacity="0.05" />
-          <stop offset="1" stop-color="${DOWN_COLOR}" stop-opacity="0.28" />
+          <stop offset="0" stop-color="${above}" stop-opacity="0.28" />
+          <stop offset="${split}" stop-color="${above}" stop-opacity="0.05" />
+          <stop offset="${split}" stop-color="${below}" stop-opacity="0.05" />
+          <stop offset="1" stop-color="${below}" stop-opacity="0.28" />
         </linearGradient>
       </defs>
       <polygon fill="url(#fill-${id})" points="0,${refY} ${coords} ${w},${refY}" />
@@ -397,35 +398,21 @@ function buildYieldChart(points, range, ref, id) {
   `;
 }
 
-// Το feed δίνει τη μεταβολή του credit spread, όπου η άνοδος είναι κακή. Η κάρτα δείχνει το
-// αντίθετό της, ώστε όπως στις μετοχές: πάνω = risk on, κάτω = risk off.
-function invertSpread(data) {
-  const negate = v => (v === 0 ? 0 : -v);
-  return {
-    ...data,
-    label: "US HY credit (est.)",
-    change_bp: negate(data.change_bp),
-    note: "↑\u00a0risk\u00a0on · ↓\u00a0risk\u00a0off",
-    series: Object.fromEntries(
-      Object.entries(data.series || {}).map(([range, points]) => [range, points.map(([t, v]) => [t, negate(v)])])
-    )
-  };
-}
-
 function createBondCardWidget(bondKey) {
   const wrap = document.createElement("div");
   wrap.className = "bond-card";
 
   const isSpread = bondKey === "credit_spread";
-  const raw = (bondsCache && bondsCache[bondKey]) || null;
-  const data = isSpread && raw && typeof raw.change_bp === "number" ? invertSpread(raw) : raw;
+  const data = (bondsCache && bondsCache[bondKey]) || null;
   const hasValue = Boolean(data) && typeof data.value === "number";
   const { range, points } = pickBondSeries(data);
   const bp = bondChange(data, range, points, isSpread);
-  const color = bp !== null && bp < 0 ? DOWN_COLOR : UP_COLOR;
+  // Στο credit spread πάνω = risk off = κόκκινο, κάτω = risk on = πράσινο.
+  const isBad = bp !== null && (isSpread ? bp > 0 : bp < 0);
+  const color = isBad ? DOWN_COLOR : UP_COLOR;
   const rangeNote = points.length && range !== currentRange ? ` · chart ${range === "12M" ? "1Y" : range}` : "";
   const chart = points.length >= 2
-    ? buildYieldChart(points, range, bondReference(data, range, points, isSpread), bondKey)
+    ? buildYieldChart(points, range, bondReference(data, range, points, isSpread), bondKey, isSpread)
     : `<div class="bond-empty">Αναμονή δεδομένων feed</div>`;
 
   wrap.innerHTML = `
@@ -441,14 +428,6 @@ function createBondCardWidget(bondKey) {
   return wrap;
 }
 
-function isCreditEstimateFresh() {
-  const data = bondsCache && bondsCache.credit_spread;
-  const day = data && data.series && data.series["1D"];
-  if (!Array.isArray(day) || day.length < 2) return false;
-  const ageMin = (Date.now() / 1000 - day[day.length - 1][0]) / 60;
-  return ageMin < (isUSCashMarketOpen() ? 60 : 4 * 24 * 60);
-}
-
 // Τι δείχνει κάθε κάρτα αυτή τη στιγμή: δικά μας δεδομένα ή widget του TradingView.
 function resolveCardSource(item, isFutures) {
   if (item.type === "bond-json") {
@@ -459,9 +438,8 @@ function resolveCardSource(item, isFutures) {
       // Επίσημο ICE BofA US HY OAS (ημερήσιο).
       return { symbol: "FRED:BAMLH0A0HYM2", dateRange: currentRange, tag: "Spread % · ↑ risk off", isSpread: true };
     }
-    return isCreditEstimateFresh()
-      ? { bondKey: "credit_spread", tag: "HYG/IEI" }
-      : { symbol: "AMEX:HYG", dateRange: currentRange, tag: "HYG" };
+    // Το επίσημο δεν έχει τιμές μέσα στη μέρα, άρα στα 1D/5D δείχνουμε τη δική μας εκτίμηση.
+    return { bondKey: "credit_spread", tag: "Spread bp · ↑ risk off" };
   }
   return isFutures
     ? { symbol: item.futures, dateRange: currentRange, tag: item.futuresTag }
