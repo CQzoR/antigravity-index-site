@@ -52,6 +52,41 @@ def _daily_ranges(points):
     }
 
 
+# Μεταβολή του 10ετούς yield (bp) ανά bp απόδοσης του future ZN. OLS στις νύχτες (κλείσιμο ->
+# άνοιγμα ^TNX) του πρώτου μισού από 591 συνεδριάσεις. Εκτός δείγματος έως 12/2026: corr 0.94,
+# RMSE 1.1 bp έναντι 3.1 bp αν έμενε παγωμένο το κλείσιμο.
+US_YIELD_BETA_ZN = -0.1537
+# Όσο το ^TNX έχει τιμή νεότερη από αυτό, δείχνουμε μόνο την πραγματική.
+US_LIVE_GAP = pd.Timedelta(minutes=30)
+NEW_YORK = "America/New_York"
+
+
+def _session(index):
+    """Ημερομηνία συνεδρίασης: από τις 18:00 Νέας Υόρκης ξεκινά η επόμενη, όπως στα futures."""
+    return (index.tz_convert(NEW_YORK).tz_localize(None) + pd.Timedelta(hours=6)).date
+
+
+def _estimate_us10y(tnx):
+    """Εκτίμηση του yield τις ώρες που το ^TNX δεν βγάζει τιμή, από το τελευταίο του
+    κλείσιμο και την κίνηση του ZN από τότε. Κενή σειρά αν λείπει το ZN."""
+    zn = _extract_close(
+        yf.download("ZN=F", period="5d", interval="5m", progress=False, auto_adjust=False)
+    )
+    if zn is None:
+        return tnx.iloc[:0]
+    zn = zn.tz_convert("UTC")
+    # Για κάθε τιμή του ZN: το αμέσως προηγούμενο ^TNX και το ZN εκείνης της στιγμής.
+    pos = tnx.index.searchsorted(zn.index, side="right") - 1
+    zn, pos = zn[pos >= 0], pos[pos >= 0]
+    anchors = tnx.index[pos]
+    zn_base = zn.reindex(zn.index.union(anchors.unique())).ffill().reindex(anchors).to_numpy()
+    est = pd.Series(
+        tnx.to_numpy()[pos] + US_YIELD_BETA_ZN * np.log(zn.to_numpy() / zn_base) * 100,
+        index=zn.index,
+    )
+    return est[zn.index - anchors > US_LIVE_GAP].dropna()
+
+
 def fetch_us10y(ticker: str = "^TNX"):
     intraday = _extract_close(
         yf.download(ticker, period="5d", interval="5m", progress=False, auto_adjust=False)
@@ -62,27 +97,38 @@ def fetch_us10y(ticker: str = "^TNX"):
     if intraday is None or daily is None:
         return None
 
-    last_ts = intraday.index[-1]
-    today = intraday[intraday.index.date == last_ts.date()]
-    current = float(intraday.iloc[-1])
-    # Προηγούμενο κλείσιμο = τελευταία ημερήσια τιμή ΠΡΙΝ από την τρέχουσα συνεδρίαση.
-    before = daily[daily.index.date < last_ts.date()]
-    last_close = _last_close(intraday, daily, last_ts.date() - timedelta(days=1))
-    prev = last_close[1] if last_close else float(today.iloc[0])
-    daily_points = _to_points(before) + [[int(last_ts.timestamp()), round(current, 4)]]
+    intraday = intraday.tz_convert("UTC")
+    est = _estimate_us10y(intraday)
+    full = pd.concat([intraday, est]).sort_index()
+    last_ts, current = full.index[-1], float(full.iloc[-1])
+    is_est = last_ts > intraday.index[-1]
+    sessions = _session(full.index)
+    today = full[sessions == sessions[-1]]
 
-    return {
-        "label": "US Treasury 10Y",
-        "source": "CBOE ^TNX (Yahoo)",
+    # Προηγούμενο κλείσιμο = τελευταίο ^TNX ΠΡΙΝ από την τρέχουσα συνεδρίαση.
+    ny_intraday = intraday.tz_convert(NEW_YORK)
+    last_close = _last_close(ny_intraday, daily, sessions[-1] - timedelta(days=1))
+    prev = last_close[1] if last_close else float(today.iloc[0])
+    before = daily[daily.index.date < sessions[-1]]
+    daily_points = _to_points(before) + [[int(last_ts.timestamp()), round(current, 4)]]
+    past = intraday[_session(intraday.index) < sessions[-1]]
+
+    card = {
+        "label": "US Treasury 10Y (est.)" if is_est else "US Treasury 10Y",
+        "source": "CBOE ^TNX + ZN futures (Yahoo)" if is_est else "CBOE ^TNX (Yahoo)",
         "value": round(current, 4),
         "change_bp": round((current - prev) * 100, 1),
-        "as_of": last_ts.tz_convert("UTC").strftime("%Y-%m-%d %H:%M UTC"),
+        "as_of": last_ts.strftime("%Y-%m-%d %H:%M UTC"),
         "series": {
             "1D": _to_points(today),
-            "5D": _to_points(intraday.iloc[::-3][::-1]),
+            "5D": _to_points(pd.concat([past.iloc[::-3][::-1], today.iloc[::-3][::-1]])),
             **_daily_ranges(daily_points),
         },
     }
+    if is_est:
+        close_day = ny_intraday.index[-1]
+        card["note"] = f"close {float(intraday.iloc[-1]):.3f}% ({close_day.day}/{close_day.month})"
+    return card
 
 
 # Μεταβολή HY spread (bp) ανά bp απόδοσης HYG και IEI. Εκτιμήθηκαν με OLS πάνω στις
