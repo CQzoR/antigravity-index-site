@@ -8,7 +8,7 @@ const DEFAULT_INSTRUMENTS = [
   { id: "us10y", name: "US 10Y Yield", type: "bond-json", bondKey: "us10y", cashTag: "US10Y", futuresTag: "US10Y" },
   { id: "eu10y", name: "Germany 10Y Yield", type: "bond-json", bondKey: "de10y", cashTag: "DE10Y", futuresTag: "DE10Y" },
   { id: "credit", name: "Credit", type: "credit" },
-  { id: "vix", name: "VIX", cash: "CAPITALCOM:VIX", cashTag: "VIX", futures: "CAPITALCOM:VIX", futuresTag: "VIX" },
+  { id: "vix", name: "VIX", type: "bond-json", bondKey: "vix", cashTag: "VIX", futuresTag: "VIX" },
   { id: "dxy", name: "DXY", cash: "CAPITALCOM:DXY", cashTag: "DXY", futures: "CAPITALCOM:DXY", futuresTag: "DXY" },
   { id: "btc", name: "Bitcoin USD", cash: "BINANCE:BTCUSDT", cashTag: "BTC", futures: "BINANCE:BTCUSDT", futuresTag: "BTC" },
   { id: "gold", name: "Gold", cash: "OANDA:XAUUSD", cashTag: "XAU", futures: "OANDA:XAUUSD", futuresTag: "XAU" },
@@ -394,9 +394,10 @@ const DOWN_COLOR = "#f7525f";
 
 // Επίπεδο της διακεκομμένης. Στο 1D είναι το προηγούμενο κλείσιμο, από όπου βγαίνει
 // και το +/- της κάρτας. Στα μεγαλύτερα διαστήματα είναι η αρχή του γραφήματος.
-function bondReference(data, range, points, isSpread) {
+function bondReference(data, range, points, kind) {
+  if (range === "1D" && kind === "index" && typeof data.prev_close === "number") return data.prev_close;
   if (range === "1D" && typeof data.change_bp === "number") {
-    if (isSpread) return 0;
+    if (kind === "spread") return 0;
     if (typeof data.value === "number") return data.value - data.change_bp / 100;
   }
   return points[0][1];
@@ -404,13 +405,23 @@ function bondReference(data, range, points, isSpread) {
 
 const PERIOD_LABELS = { "5D": "5D", "1M": "1M", "3M": "3M", "12M": "1Y" };
 
-// Στο 1D η μεταβολή από το προηγούμενο κλείσιμο, αλλιώς από την αρχή του γραφήματος, σε bp.
-function bondChange(data, range, points, isSpread) {
+// Οι κάρτες με δικά μας δεδομένα: αποδόσεις και spread μετριούνται σε bp, οι δείκτες σε %.
+const BOND_KINDS = { credit_spread: "spread", vix: "index" };
+
+// Στο 1D η μεταβολή από το προηγούμενο κλείσιμο, αλλιώς από την αρχή του γραφήματος.
+function bondChange(data, range, points, kind) {
   if (range !== "1D" && points.length >= 2) {
-    const change = points[points.length - 1][1] - points[0][1];
-    return isSpread ? change : change * 100;
+    const first = points[0][1];
+    const last = points[points.length - 1][1];
+    if (kind === "index") return (last / first - 1) * 100;
+    return kind === "spread" ? last - first : (last - first) * 100;
   }
-  return data && typeof data.change_bp === "number" ? data.change_bp : null;
+  const daily = data && (kind === "index" ? data.change_pct : data.change_bp);
+  return typeof daily === "number" ? daily : null;
+}
+
+function formatBondChange(change, kind) {
+  return `${change >= 0 ? "+" : ""}${kind === "index" ? `${change.toFixed(2)}%` : `${change.toFixed(1)} bp`}`;
 }
 
 function buildYieldChart(points, range, ref, id, isSpread) {
@@ -457,25 +468,27 @@ function createBondCardWidget(bondKey) {
   const wrap = document.createElement("div");
   wrap.className = "bond-card";
 
-  const isSpread = bondKey === "credit_spread";
+  const kind = BOND_KINDS[bondKey] || "yield";
   const data = (bondsCache && bondsCache[bondKey]) || null;
   const hasValue = Boolean(data) && typeof data.value === "number";
   const { range, points } = pickBondSeries(data);
-  const bp = bondChange(data, range, points, isSpread);
+  const change = bondChange(data, range, points, kind);
   // Στο credit spread πάνω = risk off = κόκκινο, κάτω = risk on = πράσινο.
-  const isBad = bp !== null && (isSpread ? bp > 0 : bp < 0);
+  const isBad = change !== null && (kind === "spread" ? change > 0 : change < 0);
   const color = isBad ? DOWN_COLOR : UP_COLOR;
   const rangeNote = points.length && range !== currentRange ? ` · chart ${range === "12M" ? "1Y" : range}` : "";
   const chart = points.length >= 2
-    ? buildYieldChart(points, range, bondReference(data, range, points, isSpread), bondKey, isSpread)
+    ? buildYieldChart(points, range, bondReference(data, range, points, kind), bondKey, kind === "spread")
     : `<div class="bond-empty">Αναμονή δεδομένων feed</div>`;
+
+  const value = !hasValue ? "—" : kind === "index" ? data.value.toFixed(2) : `${data.value.toFixed(3)}%`;
 
   wrap.innerHTML = `
     <div class="bond-source">${data ? data.label || data.ticker : "—"}</div>
     <div class="bond-quote">
-      ${isSpread ? "" : `<span class="bond-value">${hasValue ? `${data.value.toFixed(3)}%` : "—"}</span>`}
-      <span style="color:${color}">${bp === null ? "" : `${bp >= 0 ? "+" : ""}${bp.toFixed(1)} bp`}</span>
-      ${bp !== null && PERIOD_LABELS[range] ? `<span class="bond-period">${PERIOD_LABELS[range]}</span>` : ""}
+      ${kind === "spread" ? "" : `<span class="bond-value">${value}</span>`}
+      <span style="color:${color}">${change === null ? "" : formatBondChange(change, kind)}</span>
+      ${change !== null && PERIOD_LABELS[range] ? `<span class="bond-period">${PERIOD_LABELS[range]}</span>` : ""}
     </div>
     <div class="bond-asof">${data && data.as_of ? `as of ${formatAsOf(data.as_of)}${data.note ? ` · ${data.note}` : ""}${rangeNote}` : ""}</div>
     <div class="bond-chart">${chart}</div>
