@@ -1,16 +1,18 @@
+// futures = τι δείχνει η κάρτα όσο είναι κλειστή η Αμερική. Είναι CFD ή spot: το TradingView δεν
+// δίνει κανονικά futures (ES1!, GC1!) σε άλλα site, γι' αυτό δεν τα γράφουν ούτε οι ετικέτες.
 const DEFAULT_INSTRUMENTS = [
-  { id: "spx", name: "S&P 500", cash: "FOREXCOM:SPXUSD", cashTag: "SPX", futures: "OANDA:SPX500USD", futuresTag: "ES1!" },
-  { id: "ndx", name: "Nasdaq 100", cash: "FOREXCOM:NSXUSD", cashTag: "NDX", futures: "OANDA:NAS100USD", futuresTag: "NQ1!" },
-  { id: "dji", name: "Dow 30", cash: "FOREXCOM:DJI", cashTag: "DJI", futures: "OANDA:US30USD", futuresTag: "YM1!" },
-  { id: "rut", name: "Russell 2000", cash: "OANDA:US2000USD", cashTag: "RUT", futures: "OANDA:US2000USD", futuresTag: "RTY1!" },
+  { id: "spx", name: "S&P 500", cash: "FOREXCOM:SPXUSD", cashTag: "SPX", futures: "OANDA:SPX500USD", futuresTag: "CFD" },
+  { id: "ndx", name: "Nasdaq 100", cash: "FOREXCOM:NSXUSD", cashTag: "NDX", futures: "OANDA:NAS100USD", futuresTag: "CFD" },
+  { id: "dji", name: "Dow 30", cash: "FOREXCOM:DJI", cashTag: "DJI", futures: "OANDA:US30USD", futuresTag: "CFD" },
+  { id: "rut", name: "Russell 2000", cash: "OANDA:US2000USD", cashTag: "RUT", futures: "OANDA:US2000USD", futuresTag: "CFD" },
   { id: "us10y", name: "US 10Y Yield", type: "bond-json", bondKey: "us10y", cashTag: "US10Y", futuresTag: "US10Y" },
   { id: "eu10y", name: "Germany 10Y Yield", type: "bond-json", bondKey: "de10y", cashTag: "DE10Y", futuresTag: "DE10Y" },
   { id: "credit", name: "Credit", type: "credit" },
   { id: "vix", name: "VIX", cash: "CAPITALCOM:VIX", cashTag: "VIX", futures: "CAPITALCOM:VIX", futuresTag: "VIX" },
   { id: "dxy", name: "DXY", cash: "CAPITALCOM:DXY", cashTag: "DXY", futures: "CAPITALCOM:DXY", futuresTag: "DXY" },
   { id: "btc", name: "Bitcoin USD", cash: "BINANCE:BTCUSDT", cashTag: "BTC", futures: "BINANCE:BTCUSDT", futuresTag: "BTC" },
-  { id: "gold", name: "Gold", cash: "OANDA:XAUUSD", cashTag: "XAU", futures: "OANDA:XAUUSD", futuresTag: "GC1!" },
-  { id: "oil", name: "Crude Oil", cash: "TVC:USOIL", cashTag: "WTI", futures: "TVC:USOIL", futuresTag: "CL1!" }
+  { id: "gold", name: "Gold", cash: "OANDA:XAUUSD", cashTag: "XAU", futures: "OANDA:XAUUSD", futuresTag: "XAU" },
+  { id: "oil", name: "Crude Oil", cash: "TVC:USOIL", cashTag: "WTI", futures: "TVC:USOIL", futuresTag: "WTI" }
 ];
 
 const STORAGE_SIZE = "mp_size";
@@ -188,7 +190,7 @@ function updateHeaderClockAndBadge() {
 
   const isFutures = resolveIsFutures();
   if (isFutures) {
-    badgeEl.textContent = "Futures Mode";
+    badgeEl.textContent = "US Market Closed (CFD)";
     badgeEl.className = "badge futures";
   } else {
     badgeEl.textContent = "US Market Open (Cash)";
