@@ -59,12 +59,40 @@ def _daily_ranges(points):
 US_YIELD_BETA_ZN = -0.1537
 # Όσο το ^TNX έχει τιμή νεότερη από αυτό, δείχνουμε μόνο την πραγματική.
 US_LIVE_GAP = pd.Timedelta(minutes=30)
+# Τα 5λεπτα της Yahoo κολλάνε ενίοτε για ώρες, ενώ η τρέχουσα τιμή της συνεχίζει κανονικά.
+BARS_STUCK = pd.Timedelta(minutes=20)
 NEW_YORK = "America/New_York"
 
 
 def _session(index):
     """Ημερομηνία συνεδρίασης: από τις 18:00 Νέας Υόρκης ξεκινά η επόμενη, όπως στα futures."""
     return (index.tz_convert(NEW_YORK).tz_localize(None) + pd.Timedelta(hours=6)).date
+
+
+def _live_price(ticker):
+    """Τρέχουσα τιμή της Yahoo ως σειρά ενός σημείου, ή None."""
+    try:
+        source = yf.Ticker(ticker)
+        source.history(period="1d", interval="5m")
+        meta = source.history_metadata
+        when, price = meta["regularMarketTime"], float(meta["regularMarketPrice"])
+        when = pd.Timestamp(when, unit="s", tz="UTC") if isinstance(when, (int, float)) else pd.Timestamp(when)
+        return pd.Series([price], index=pd.DatetimeIndex([when.tz_convert("UTC")]))
+    except Exception as exc:  # προαιρετική πηγή: χωρίς αυτήν μένουν τα 5λεπτα
+        print(f"[{ticker}] no live price: {exc!r}")
+        return None
+
+
+def _fill_from_previous(est, last_actual, previous):
+    """Όσο κολλάνε τα 5λεπτα, κάθε εκτέλεση βρίσκει μόνο την τρέχουσα τιμή. Κρατάμε και όσες
+    είχαν βρει οι προηγούμενες, ώστε η γραμμή να μη μένει ίσια σε όλο το κενό."""
+    if len(est) < 2 or est.index[-1] - est.index[-2] <= BARS_STUCK:
+        return est
+    after = max(est.index[-2], last_actual)
+    points = ((previous or {}).get("series") or {}).get("1D") or []
+    kept = {pd.Timestamp(t, unit="s", tz="UTC"): v for t, v in points}
+    kept = pd.Series({t: v for t, v in kept.items() if after < t < est.index[-1]}, dtype=float)
+    return est if kept.empty else pd.concat([est, kept]).sort_index()
 
 
 def _estimate_us10y(tnx):
@@ -76,6 +104,10 @@ def _estimate_us10y(tnx):
     if zn is None:
         return tnx.iloc[:0]
     zn = zn.tz_convert("UTC")
+    if pd.Timestamp.now(tz="UTC") - zn.index[-1] > BARS_STUCK:
+        live = _live_price("ZN=F")
+        if live is not None and live.index[0] - zn.index[-1] > BARS_STUCK:
+            zn = pd.concat([zn, live])
     # Για κάθε τιμή του ZN: το αμέσως προηγούμενο ^TNX και το ZN εκείνης της στιγμής.
     pos = tnx.index.searchsorted(zn.index, side="right") - 1
     zn, pos = zn[pos >= 0], pos[pos >= 0]
@@ -88,7 +120,7 @@ def _estimate_us10y(tnx):
     return est[zn.index - anchors > US_LIVE_GAP].dropna()
 
 
-def fetch_us10y(ticker: str = "^TNX"):
+def fetch_us10y(previous=None, ticker: str = "^TNX"):
     intraday = _extract_close(
         yf.download(ticker, period="5d", interval="5m", progress=False, auto_adjust=False)
     )
@@ -99,7 +131,7 @@ def fetch_us10y(ticker: str = "^TNX"):
         return None
 
     intraday = intraday.tz_convert("UTC")
-    est = _estimate_us10y(intraday)
+    est = _fill_from_previous(_estimate_us10y(intraday), intraday.index[-1], previous)
     full = pd.concat([intraday, est]).sort_index()
     last_ts, current = full.index[-1], float(full.iloc[-1])
     is_est = last_ts > intraday.index[-1]
@@ -304,7 +336,7 @@ def main():
 
     payload = {"updated_at": datetime.now(timezone.utc).isoformat()}
     for key, fetch in (
-        ("us10y", fetch_us10y),
+        ("us10y", lambda: fetch_us10y(previous.get("us10y"))),
         ("de10y", lambda: fetch_bund(previous.get("de10y"))),
         ("credit_spread", fetch_credit_spread),
     ):
