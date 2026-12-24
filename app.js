@@ -464,6 +464,15 @@ function buildYieldChart(points, range, ref, id, isSpread) {
   `;
 }
 
+// Σύμβολο δίπλα στο όνομα, όπως στις κάρτες του TradingView.
+const BOND_ICONS = {
+  vix: `<svg class="bond-icon" viewBox="0 0 24 24" aria-hidden="true">
+      <circle cx="12" cy="12" r="12" fill="#2e9e3f" />
+      <polyline points="4.5,13 8,13 10.2,7 13.6,17.5 15.8,13 19.5,13" fill="none" stroke="#fff"
+        stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+    </svg>`
+};
+
 function createBondCardWidget(bondKey) {
   const wrap = document.createElement("div");
   wrap.className = "bond-card";
@@ -484,7 +493,7 @@ function createBondCardWidget(bondKey) {
   const value = !hasValue ? "—" : kind === "index" ? data.value.toFixed(2) : `${data.value.toFixed(3)}%`;
 
   wrap.innerHTML = `
-    <div class="bond-source">${data ? data.label || data.ticker : "—"}</div>
+    <div class="bond-source">${BOND_ICONS[bondKey] || ""}${data ? data.label || data.ticker : "—"}</div>
     <div class="bond-quote">
       ${kind === "spread" ? "" : `<span class="bond-value">${value}</span>`}
       <span style="color:${color}">${change === null ? "" : formatBondChange(change, kind)}</span>

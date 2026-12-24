@@ -184,7 +184,7 @@ def fetch_vix(ticker: str = "^VIX"):
     before = daily[daily.index.date < day]
     daily_points = _to_points(before) + [[int(last_ts.timestamp()), round(current, 4)]]
     return {
-        "label": "CBOE Volatility Index",
+        "label": "CBOE VIX",
         "source": "CBOE ^VIX (Yahoo)",
         "value": round(current, 2),
         "change_pct": round((current / prev - 1) * 100, 2),

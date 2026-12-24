@@ -511,6 +511,13 @@ body.edit-mode .widget-slot::after {
   white-space: nowrap;
 }
 
+.bond-icon {
+  width: 1.5em;
+  height: 1.5em;
+  margin: -0.25em 6px -0.25em 0;
+  vertical-align: middle;
+}
+
 .bond-period {
   color: var(--muted);
   font-size: 0.85em;
