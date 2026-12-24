@@ -164,6 +164,40 @@ def fetch_us10y(previous=None, ticker: str = "^TNX"):
     return card
 
 
+def fetch_vix(ticker: str = "^VIX"):
+    """Ο πραγματικός δείκτης VIX. Το TradingView δίνει σε άλλα site μόνο CFD πάνω στα futures του."""
+    intraday = _extract_close(
+        yf.download(ticker, period="5d", interval="5m", progress=False, auto_adjust=False)
+    )
+    daily = _extract_close(
+        yf.download(ticker, period="1y", interval="1d", progress=False, auto_adjust=False)
+    )
+    if intraday is None or daily is None:
+        return None
+
+    intraday = intraday.tz_convert(NEW_YORK)
+    last_ts, current = intraday.index[-1], float(intraday.iloc[-1])
+    day = last_ts.date()
+    today = intraday[intraday.index.date == day]
+    last_close = _last_close(intraday, daily, day - timedelta(days=1))
+    prev = last_close[1] if last_close else float(today.iloc[0])
+    before = daily[daily.index.date < day]
+    daily_points = _to_points(before) + [[int(last_ts.timestamp()), round(current, 4)]]
+    return {
+        "label": "CBOE Volatility Index",
+        "source": "CBOE ^VIX (Yahoo)",
+        "value": round(current, 2),
+        "change_pct": round((current / prev - 1) * 100, 2),
+        "prev_close": round(prev, 2),
+        "as_of": last_ts.tz_convert("UTC").strftime("%Y-%m-%d %H:%M UTC"),
+        "series": {
+            "1D": _to_points(today),
+            "5D": _to_points(intraday.iloc[::-3][::-1]),
+            **_daily_ranges(daily_points),
+        },
+    }
+
+
 # Μεταβολή HY spread (bp) ανά bp απόδοσης HYG και IEI. Εκτιμήθηκαν με OLS πάνω στις
 # ημερήσιες μεταβολές του ICE BofA US HY OAS (12/2023-6/2025). Εκτός δείγματος, έως
 # 12/2026: corr 0.81, RMSE 3.6 bp έναντι 6.0 bp χωρίς μοντέλο.
@@ -339,12 +373,15 @@ def main():
         ("us10y", lambda: fetch_us10y(previous.get("us10y"))),
         ("de10y", lambda: fetch_bund(previous.get("de10y"))),
         ("credit_spread", fetch_credit_spread),
+        ("vix", fetch_vix),
     ):
         # Σε αποτυχία πηγής κρατάμε την τελευταία καλή τιμή· το as_of δείχνει την ηλικία της.
-        payload[key] = fetch() or previous.get(key)
+        card = fetch() or previous.get(key)
+        if card:
+            payload[key] = card
 
     # Ίδια δεδομένα = κανένα commit και κανένα άσκοπο Pages build.
-    if all(payload[k] == previous.get(k) for k in ("us10y", "de10y", "credit_spread")):
+    if all(payload[k] == previous.get(k) for k in payload if k != "updated_at"):
         print("No new data")
         return
 
