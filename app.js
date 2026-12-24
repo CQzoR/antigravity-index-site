@@ -158,6 +158,9 @@ function getNYTimeParts() {
   const fmt = new Intl.DateTimeFormat("en-US", {
     timeZone: "America/New_York",
     weekday: "short",
+    year: "numeric",
+    month: "numeric",
+    day: "numeric",
     hour: "2-digit",
     minute: "2-digit",
     hour12: false
@@ -167,13 +170,63 @@ function getNYTimeParts() {
   const hour = Number(parts.hour === "24" ? 0 : parts.hour);
   const minute = Number(parts.minute);
   const totalMinutes = hour * 60 + minute;
-  return { weekday, hour, minute, totalMinutes };
+  const date = [Number(parts.year), Number(parts.month), Number(parts.day)];
+  return { weekday, hour, minute, totalMinutes, date };
+}
+
+// Αργίες του χρηματιστηρίου της Νέας Υόρκης, με υπολογισμό ώστε να ισχύουν για κάθε χρονιά.
+function getUSHolidays(year) {
+  const day = (month, date) => new Date(Date.UTC(year, month - 1, date));
+  // Η n-οστή Δευτέρα/Πέμπτη του μήνα (0 = Κυριακή), ή η τελευταία με n = -1.
+  const nth = (month, weekday, n) => {
+    if (n < 0) {
+      const end = day(month + 1, 0);
+      return day(month, end.getUTCDate() - ((end.getUTCDay() - weekday + 7) % 7));
+    }
+    return day(month, 1 + ((weekday - day(month, 1).getUTCDay() + 7) % 7) + (n - 1) * 7);
+  };
+  // Αν πέφτει Σάββατο μεταφέρεται στην Παρασκευή, αν πέφτει Κυριακή στη Δευτέρα.
+  const observed = (month, date) => {
+    const shift = { 6: -1, 0: 1 }[day(month, date).getUTCDay()] || 0;
+    return day(month, date + shift);
+  };
+  // Καθολικό Πάσχα (Meeus/Jones/Butcher)· η Μεγάλη Παρασκευή είναι δύο μέρες πριν.
+  const a = year % 19, b = Math.floor(year / 100), c = year % 100;
+  const h = (19 * a + b - Math.floor(b / 4) - Math.floor((b - Math.floor((b + 8) / 25) + 1) / 3) + 15) % 30;
+  const l = (32 + 2 * (b % 4) + 2 * Math.floor(c / 4) - h - (c % 4)) % 7;
+  const m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const easter = h + l - 7 * m + 114;
+
+  return [
+    // Η Πρωτοχρονιά που πέφτει Σάββατο δεν μεταφέρεται.
+    day(1, 1).getUTCDay() === 6 ? day(1, 1) : observed(1, 1),
+    nth(1, 1, 3), // Martin Luther King
+    nth(2, 1, 3), // Presidents' Day
+    day(Math.floor(easter / 31), (easter % 31) + 1 - 2), // Μεγάλη Παρασκευή
+    nth(5, 1, -1), // Memorial Day
+    observed(6, 19),
+    observed(7, 4),
+    nth(9, 1, 1), // Labor Day
+    nth(11, 4, 4), // Thanksgiving
+    observed(12, 25)
+  ].map(d => d.getTime());
+}
+
+// Ώρα κλεισίματος σε λεπτά Νέας Υόρκης: 16:00, 13:00 στις μισές μέρες, 0 αν είναι κλειστά.
+function getUSCloseMinutes([year, month, date]) {
+  const today = new Date(Date.UTC(year, month - 1, date));
+  const holidays = getUSHolidays(year);
+  if ([0, 6].includes(today.getUTCDay()) || holidays.includes(today.getTime())) return 0;
+
+  const dayAfterThanksgiving = holidays[8] + 24 * 60 * 60 * 1000;
+  const isHalfDay =
+    (month === 7 && date === 3) || (month === 12 && date === 24) || today.getTime() === dayAfterThanksgiving;
+  return (isHalfDay ? 13 : 16) * 60;
 }
 
 function isUSCashMarketOpen() {
-  const { weekday, totalMinutes } = getNYTimeParts();
-  const isWeekday = ["Mon", "Tue", "Wed", "Thu", "Fri"].includes(weekday);
-  return isWeekday && totalMinutes >= 9 * 60 + 30 && totalMinutes < 16 * 60;
+  const { totalMinutes, date } = getNYTimeParts();
+  return totalMinutes >= 9 * 60 + 30 && totalMinutes < getUSCloseMinutes(date);
 }
 
 function resolveIsFutures() {
