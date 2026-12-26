@@ -565,11 +565,6 @@ body.edit-mode .widget-slot::after {
   touch-action: pan-y;
 }
 
-/* Το widget βάφει πάντα πράσινη την άνοδο και δεν έχει ρύθμιση: εδώ αλλάζουν θέση κόκκινο και πράσινο. */
-.tv-period.up-is-bad iframe {
-  filter: hue-rotate(180deg);
-}
-
 /* Στο Edit το σύρσιμο ανήκει στην κάρτα, όχι στο γράφημα. */
 body.edit-mode .tv-mini,
 body.edit-mode .tradingview-widget-container {

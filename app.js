@@ -330,7 +330,6 @@ function createPeriodChartWidget(symbol, dateRange, isSpread) {
     dateRanges: [interval],
     chartType: "area",
     changeMode: isSpread ? "price-only" : "percent-only",
-    hideSymbolLogo: isSpread,
     scalePosition: "no",
     gridLineColor: "rgba(0, 0, 0, 0)",
     fontSize: "10",
@@ -340,8 +339,6 @@ function createPeriodChartWidget(symbol, dateRange, isSpread) {
     hideMarketStatus: true
   });
   container.classList.add("tv-period");
-  // Στο credit spread πάνω = risk off = κόκκινο, κάτω = risk on = πράσινο.
-  container.classList.toggle("up-is-bad", isSpread);
   return container;
 }
 
@@ -424,8 +421,7 @@ function formatBondChange(change, kind) {
   return `${change >= 0 ? "+" : ""}${kind === "index" ? `${change.toFixed(2)}%` : `${change.toFixed(1)} bp`}`;
 }
 
-function buildYieldChart(points, range, ref, id, isSpread) {
-  const [above, below] = isSpread ? [DOWN_COLOR, UP_COLOR] : [UP_COLOR, DOWN_COLOR];
+function buildYieldChart(points, range, ref, id) {
   const values = points.map(p => p[1]);
   const min = Math.min(...values, ref);
   const span = Math.max(...values, ref) - min || 1;
@@ -446,14 +442,14 @@ function buildYieldChart(points, range, ref, id, isSpread) {
     <svg class="bond-svg" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">
       <defs>
         <linearGradient id="line-${id}" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="${h}">
-          <stop offset="${split}" stop-color="${above}" />
-          <stop offset="${split}" stop-color="${below}" />
+          <stop offset="${split}" stop-color="${UP_COLOR}" />
+          <stop offset="${split}" stop-color="${DOWN_COLOR}" />
         </linearGradient>
         <linearGradient id="fill-${id}" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="${h}">
-          <stop offset="0" stop-color="${above}" stop-opacity="0.28" />
-          <stop offset="${split}" stop-color="${above}" stop-opacity="0.05" />
-          <stop offset="${split}" stop-color="${below}" stop-opacity="0.05" />
-          <stop offset="1" stop-color="${below}" stop-opacity="0.28" />
+          <stop offset="0" stop-color="${UP_COLOR}" stop-opacity="0.28" />
+          <stop offset="${split}" stop-color="${UP_COLOR}" stop-opacity="0.05" />
+          <stop offset="${split}" stop-color="${DOWN_COLOR}" stop-opacity="0.05" />
+          <stop offset="1" stop-color="${DOWN_COLOR}" stop-opacity="0.28" />
         </linearGradient>
       </defs>
       <polygon fill="url(#fill-${id})" points="0,${refY} ${coords} ${w},${refY}" />
@@ -482,12 +478,10 @@ function createBondCardWidget(bondKey) {
   const hasValue = Boolean(data) && typeof data.value === "number";
   const { range, points } = pickBondSeries(data);
   const change = bondChange(data, range, points, kind);
-  // Στο credit spread πάνω = risk off = κόκκινο, κάτω = risk on = πράσινο.
-  const isBad = change !== null && (kind === "spread" ? change > 0 : change < 0);
-  const color = isBad ? DOWN_COLOR : UP_COLOR;
+  const color = change !== null && change < 0 ? DOWN_COLOR : UP_COLOR;
   const rangeNote = points.length && range !== currentRange ? ` · chart ${range === "12M" ? "1Y" : range}` : "";
   const chart = points.length >= 2
-    ? buildYieldChart(points, range, bondReference(data, range, points, kind), bondKey, kind === "spread")
+    ? buildYieldChart(points, range, bondReference(data, range, points, kind), bondKey)
     : `<div class="bond-empty">Αναμονή δεδομένων feed</div>`;
 
   const value = !hasValue ? "—" : kind === "index" ? data.value.toFixed(2) : `${data.value.toFixed(3)}%`;
