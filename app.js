@@ -989,18 +989,23 @@ function initControls() {
     });
   });
 
-  const rangeSelect = document.getElementById("range-select");
-  if (rangeSelect) {
-    rangeSelect.value = currentRange;
-    rangeSelect.addEventListener("change", () => {
-      currentRange = rangeSelect.value;
-      localStorage.setItem(STORAGE_RANGE, currentRange);
-      clearTimeout(rangeRenderTimer);
-      rangeRenderTimer = setTimeout(() => {
-        renderCards();
-      }, 120);
+  const rangeButtons = document.querySelectorAll("[data-range]");
+  const showRange = () => {
+    rangeButtons.forEach(b => {
+      b.classList.toggle("active", b.dataset.range === currentRange);
+      b.setAttribute("aria-pressed", String(b.dataset.range === currentRange));
     });
-  }
+  };
+  const setRange = range => {
+    if (range === currentRange) return;
+    currentRange = range;
+    localStorage.setItem(STORAGE_RANGE, currentRange);
+    showRange();
+    clearTimeout(rangeRenderTimer);
+    rangeRenderTimer = setTimeout(renderCards, 120);
+  };
+  showRange();
+  rangeButtons.forEach(b => b.addEventListener("click", () => setRange(b.dataset.range)));
 
   const editBtn = document.getElementById("edit-mode-btn");
   if (editBtn) {
